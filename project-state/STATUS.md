@@ -22,10 +22,12 @@ Per-account natural keys and `ON CONFLICT` targets (246; courses keyed `(owner_i
 Stack's pick); background jobs run under row security as the role `tenant_job`, each acting for the
 account that owns its job row (247); per-account term state in `term_enrollments` and `v_my_terms`,
 the Workspace's signed-in RPCs open to any account for its own rows (248); the single-tenant bridge
-off (249). Locally 61 of 115 units pass at every step, the same set with the bridge off;
-`phase28_tenancy_isolation.sql` (13 checks) passes and catches planted leaks. 249 waits on the
-`search` and `calendar-push` edge functions (brief 128 section 6, F-2 and F-3). Cut-over after Fall
-grades, on Stack's word.
+off (249). Search, the materials reads, the Workspace search and the Google push each read one
+account (F-1 to F-3, built: the functions in 248, the code in this PR). Locally 61 of 115 units pass
+at every step, the same set with the bridge off; `phase28_tenancy_isolation.sql` (14 checks) passes
+and catches planted leaks. The whole sprint's chain (240-249, 260-264, 250-254, 270-273) applies
+clean locally. Cut-over plan: `docs/planning/sprint-4-saas/131_SPRINT4_CUTOVER_RUNBOOK.md`; after
+Fall grades, on Stack's word.
 
 ## Phase 28: tenancy foundation, first half (240-245), 2026-12-10: built on a branch, NOT applied to prod
 
