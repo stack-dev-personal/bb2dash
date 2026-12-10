@@ -460,13 +460,21 @@ begin
   -- there; a later phase's are allowed once reviewed here (each acts on auth.uid() only, or refuses
   -- 42501 unless its user argument is auth.uid()):
   --   Phase 30 (260-264): ai_settings_set_mode, ai_settings_view, ai_usage_month, user_secret_revoke
+  --   Phase 29 (250-254), reviewed 2026-12-10 at a65690b: bb_credential_put, bb_disconnect,
+  --     bb_ingest_request, bb_login_submit_code, bb_signin_request, calendar_feed_reset,
+  --     calendar_feed_revoke (each on auth.uid()'s rows only, refusing 42501 without one), and
+  --     calendar_feed_events, which anon may call too: the 43-character feed token is the capability,
+  --     stored as a sha256 hash, and the rows are that token's owner's only (an unknown token: none)
   select string_agg(p.proname, ', ' order by p.proname) into v from pg_proc p
    where p.pronamespace = 'public'::regnamespace and p.prosecdef
      and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute'))
      and p.proname <> all (array['app_owner', 'bb_raw_put', 'calendar_push_now', 'inbox_accept_question',
                                  'workspace_ask_with', 'workspace_document_delete', 'workspace_upload_register',
                                  'workspace_upload_retry', 'search_files', 'materials_text', 'materials_courses',
-                                 'ai_settings_set_mode', 'ai_settings_view', 'ai_usage_month', 'user_secret_revoke']);
+                                 'ai_settings_set_mode', 'ai_settings_view', 'ai_usage_month', 'user_secret_revoke',
+                                 'bb_credential_put', 'bb_disconnect', 'bb_ingest_request', 'bb_login_submit_code',
+                                 'bb_signin_request', 'calendar_feed_reset', 'calendar_feed_revoke',
+                                 'calendar_feed_events']);
   if v is not null then
     v_fail := v_fail || format('unreviewed definer functions reachable by users: %s', v);
   end if;
@@ -481,7 +489,9 @@ begin
   end if;
   select string_agg(p.proname, ', ' order by p.proname) into v from pg_proc p
    where p.pronamespace = 'public'::regnamespace and p.prosecdef and has_function_privilege('anon', p.oid, 'execute');
-  if v is distinct from 'bb_raw_put' then v_fail := v_fail || format('definer functions anon can call: %s', v); end if;
+  if v is distinct from 'bb_raw_put' and v is distinct from 'bb_raw_put, calendar_feed_events' then
+    v_fail := v_fail || format('definer functions anon can call: %s', v);
+  end if;
 
   if cardinality(v_fail) > 0 then raise exception 'FAIL phase28 (10): %', array_to_string(v_fail, '; '); end if;
 end $$;
