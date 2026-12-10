@@ -153,7 +153,7 @@ export function BillingOverview({ justCheckedOut = false, go = (u) => window.loc
             <p className={styles.muted}>
               {usage.data.calls} requests, {usage.data.input_tokens.toLocaleString('en-US')} tokens in,{' '}
               {usage.data.output_tokens.toLocaleString('en-US')} out
-              {usage.data.byok_cost_usd_micros > 0 ? `; ${formatUsdMicros(usage.data.byok_cost_usd_micros)} at list price on your own key` : ''}.
+              {usage.data.byok_cost_usd_micros > 0 ? `; ${formatUsdMicros(usage.data.byok_cost_usd_micros)} on your own key, billed by your provider` : ''}.
             </p>
           </>
         )}

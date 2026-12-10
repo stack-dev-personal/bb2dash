@@ -92,9 +92,13 @@ the page, and the persisted cache would otherwise show the old plan for a minute
   calls `billing_entitlements(owner)` from its definer functions (owned by `postgres`, or by `tenant_job` acting for
   that owner) and compares the cap to `app_key_cost_usd_micros`.
   `/billing` reads `ai_usage_month()` and says "not on this database yet" until it exists.
-* **Phase 27 / 29** (courses, onboarding): the course limit is `billing_entitlements().max_courses`. Enforcing it needs
-  `courses.owner_id` (Phase 28's 241) and Phase 27's term status, so it is **not built here**. Appendix A is the drafted
-  trigger for migration 273, to apply after Phase 28's 245. Phase 29's onboarding "plan" step can mount `<PlanCards>` as is.
+* **Phase 27 / 29** (courses, onboarding): the course limit is `billing_entitlements(owner).max_courses`, enforced by
+  migration **273** (apply after Phase 28's 249): a BEFORE INSERT/UPDATE trigger on `courses` refuses a new course past
+  the limit with SQLSTATE 23514, message `billing: course limit`, the plan and count in DETAIL and a HINT naming
+  `/billing/plans`. Phase 27's onboarding screen can catch that code and link to the plans. Appendix A has the rule.
+  Phase 29's onboarding "plan" step can mount `<PlanCards>` as is.
+* **Phase 30's meter**: `/billing` reads `ai_usage_month()` from 262 as built (checked 2026-12-10: 260-262 applied to
+  a scratch database, the page's meter shows the app-paid part against the plan cap, `$1.25 of $3.00`, no page error).
 
 ## 5. Verification (2026-12-10)
 
@@ -150,28 +154,23 @@ command line, so none lands in the shell history.
   answers with a clear 409.
 * Taxes, coupons, trials, receipts by email: none.
 
-## Appendix A — draft migration 273 (course limit), for after 245
+## Appendix A: migration 273, the course limit (built 2026-12-10, after Phase 28's 249)
 
-```sql
--- Refuse a course over the plan's max_courses, counted per owner in planned/active terms.
--- Depends on: courses.owner_id (Phase 28's 241; apply after 245), the owner's term status (Phase 27/28).
-create or replace function public.billing_enforce_course_limit() returns trigger
-  language plpgsql security definer set search_path = '' as $$
-declare v_max integer; v_used integer;
-begin
-  select max_courses into v_max from public.billing_entitlements(new.owner_id);
-  if v_max is null then return new; end if;
-  select count(*) into v_used from public.courses c
-   where c.owner_id = new.owner_id and c.term_id = new.term_id;   -- refine with Phase 27's term status
-  if v_used >= v_max then
-    raise exception 'Your plan allows % courses a term.', v_max using errcode = 'P0001',
-      hint = 'billing:max_courses';
-  end if;
-  return new;
-end $$;
-create trigger courses_billing_limit before insert on public.courses
-  for each row execute function public.billing_enforce_course_limit();
-```
+`db/migrations/273_billing_course_limit.sql`, test `db/tests/phase31_273_course_limit.sql`.
+
+* **Per account and per term.** Planning next term never needs this term's courses deleted; archived terms are history.
+* **A course is a subject + number in that term, not a row.** GEO 103's lecture and recitation are two shells of one
+  course; a second shell of a number already there never counts (case-insensitive).
+* **The limit** is `billing_entitlements(owner).max_courses`; null (Student, Plus, Owner) is unlimited. A lapse to Free
+  keeps every course already there (B-4) and refuses only the next new one.
+* **Fires** on INSERT and on an UPDATE of `owner_id`, `term_id`, `subject` or `number`; a rename never counts.
+* **Concurrency:** a transaction advisory lock on (owner, term) before counting, so two inserts cannot both pass.
+* **Who:** `private.billing_enforce_course_limit()`, SECURITY DEFINER owned by postgres (counts every row of the account
+  whatever the writer's row security shows), executable by no client role.
+
+Verified on a local Postgres 16 stand-in (the 001 `courses` columns with Phase 28's `(owner_id, id)` key and an owner
+policy; Phase 28's real stack could not be pulled here, Docker Hub rate-limited): T1-T9 pass, and five mutations each
+fail it (rows instead of courses, no per-term filter, no owner filter, insert-only trigger, off by one).
 
 ## Sources adapted
 
