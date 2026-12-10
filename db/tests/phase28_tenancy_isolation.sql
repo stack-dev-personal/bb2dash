@@ -16,7 +16,8 @@
 --      a missing one
 --   7  anon reads nothing and cannot insert into bb_raw; bb_raw_put only into an open run, as the
 --      run's owner; a signed-in caller only into its own run
---   8  the operator-only definer functions refuse B
+--   8  the user-callable functions serve B for B's rows only (248); Google push and the acceptance
+--      helper refuse B; term state is per account
 --   9  Storage: B cannot read A's object or write into A's prefix; anon cannot write into any
 --      account's prefix
 --  10  catalog guards: RLS on every owned table, no anon policy in public, the definer functions
@@ -334,26 +335,70 @@ begin
 end $$;
 
 -- ------------------------------------------------------------------------------------------
--- 8. operator-only definer functions refuse B (they are scoped per owner in the second half)
+-- 8. the functions a user calls (248): the Workspace calls and Phase 27's term calls serve B for B's
+--    own rows only; the operator's Google push and acceptance helper still refuse B
 -- ------------------------------------------------------------------------------------------
 do $$
 declare
+  a uuid := 'a28a0000-0000-4000-8000-00000000000a';
   b uuid := 'a28a0000-0000-4000-8000-00000000000b';
-  v text; v_fail text[] := '{}'; f text;
+  op uuid := public.app_owner();
+  v text; v_fail text[] := '{}'; f text; v_doc bigint; v_conv_a uuid; v_sha text := repeat('ab', 32);
+  v_op_terms text := (select string_agg(term_id || ':' || status, ',' order by term_id) from public.term_enrollments
+                       where owner_id = public.app_owner());
 begin
-  foreach f in array array[
-    'select public.calendar_push_now()',
-    $q$select public.workspace_upload_retry(1, 'https://x', now())$q$,
-    'select public.workspace_document_delete(1, false)',
-    $q$select public.inbox_accept_question('x', 'x')$q$,
-    format($q$select public.workspace_ask_with(%L, 'hi', '{}')$q$,
-           (select id from public.workspace_conversations where title = 'chat b')),
-    $q$select public.workspace_upload_register(repeat('a', 64), 't', 'application/pdf', 1, 'https://x', now())$q$] loop
+  foreach f in array array['select public.calendar_push_now()', $q$select public.inbox_accept_question('x28abc', 'x')$q$] loop
     v := pg_temp.t28_try('authenticated', b, f);
-    if v not like '42501%' and v not like '42883%' and v not like 'P0001%refus%' and v not like '%owner%' then
-      v_fail := v_fail || format('%s -> %s', f, v);
-    end if;
+    if v not like '42501%' and v not like 'P0001%only the owner%' then v_fail := v_fail || format('%s -> %s', f, v); end if;
   end loop;
+
+  -- A's upload and conversation: to B they do not exist, and nothing of A's changes
+  insert into public.workspace_documents (kind, title, mime, byte_size, sha256, storage_key, state, owner_id)
+  values ('upload', 'a.md', 'text/markdown', 1, v_sha, 'u/' || a::text || '/' || v_sha, 'failed', a) returning id into v_doc;
+  select id into v_conv_a from public.workspace_conversations where title = 'chat a';
+  foreach f in array array[
+    format('select public.workspace_document_delete(%s, false)', v_doc),
+    format($q$select public.workspace_upload_retry(%s, 'https://x', now())$q$, v_doc),
+    format($q$select public.workspace_ask_with(%L, 'hi', '{}')$q$, v_conv_a)] loop
+    v := pg_temp.t28_try('authenticated', b, f);
+    if v like 'ok%' then v_fail := v_fail || format('B on A''s row: %s -> %s', f, v); end if;
+  end loop;
+  if (select state from public.workspace_documents where id = v_doc) <> 'failed' then v_fail := v_fail || 'A''s upload changed'::text; end if;
+  if exists (select 1 from public.workspace_requests where conversation_id = v_conv_a) then v_fail := v_fail || 'B asked in A''s conversation'::text; end if;
+  -- on its own conversation B is no longer refused as "not the owner"
+  v := pg_temp.t28_try('authenticated', b, format($q$select public.workspace_ask_with(%L, 'hi', '{}')$q$,
+         (select id from public.workspace_conversations where title = 'chat b')));
+  if v like '42501%' then v_fail := v_fail || format('B refused on its own conversation: %s', v); end if;
+  -- B's upload key is under B's prefix; A's prefix is refused
+  v := pg_temp.t28_try('authenticated', b, format($q$select public.workspace_upload_register(%L, 't', 'text/markdown', 1, %L, now() + interval '1 day', null)$q$,
+         v_sha, 'https://goultdzqcavefcgnifdy.supabase.co/storage/v1/object/sign/workspace-uploads/u/' || a::text || '/' || v_sha || '?token=x'));
+  if v like 'ok%' then v_fail := v_fail || format('B registered under A''s prefix: %s', v); end if;
+  v := pg_temp.t28_try('authenticated', b, format($q$select public.workspace_upload_register(%L, 't', 'text/markdown', 1, %L, now() + interval '1 day', null)$q$,
+         v_sha, 'https://goultdzqcavefcgnifdy.supabase.co/storage/v1/object/sign/workspace-uploads/u/' || b::text || '/' || v_sha || '?token=x'));
+  if v not like 'ok%' or not exists (select 1 from public.workspace_documents where owner_id = b and sha256 = v_sha) then
+    v_fail := v_fail || format('B could not register its own copy of a file A also has: %s', v);
+  end if;
+
+  -- terms: B onboards and activates FALL26 for itself; the operator's term state is untouched
+  v := pg_temp.t28_try('authenticated', b, $q$select public.onboard_term('FALL26', 'Fall 2026', '2026-08-24', '2026-12-18')$q$);
+  if v not like 'ok%' then v_fail := v_fail || format('B onboard_term FALL26: %s', v); end if;
+  v := pg_temp.t28_try('authenticated', b, $q$select public.activate_term('FALL26')$q$);
+  if v not like 'ok%' then v_fail := v_fail || format('B activate_term: %s', v); end if;
+  v := pg_temp.t28_val('authenticated', b, $q$select string_agg(id || ':' || status, ',') from public.v_my_terms$q$);
+  if v is distinct from 'FALL26:active' then v_fail := v_fail || format('B''s v_my_terms: %s', v); end if;
+  v := pg_temp.t28_val('authenticated', a, $q$select count(*)::text from public.v_my_terms$q$);
+  if v <> '0' then v_fail := v_fail || format('A sees %s terms it never onboarded', v); end if;
+  if (select string_agg(term_id || ':' || status, ',' order by term_id) from public.term_enrollments where owner_id = op)
+     is distinct from v_op_terms then
+    v_fail := v_fail || 'B''s activate_term changed the operator''s term state'::text;
+  end if;
+  v := pg_temp.t28_try('authenticated', b, $q$select public.onboard_term('SPRING29', 'Spring 2029', '2029-01-10', '2029-05-01')$q$);
+  if v not like '22023%calendar%' then v_fail := v_fail || format('B wrote the school calendar: %s', v); end if;
+  v := pg_temp.t28_try('authenticated', b, $q$update public.terms set name = 'x' where id = 'FALL26'$q$);
+  if v <> 'ok:0' and v not like '42501%' then v_fail := v_fail || format('B updated the school calendar: %s', v); end if;
+
+  delete from public.workspace_documents where id = v_doc or (owner_id = b and sha256 = v_sha);
+  delete from public.term_enrollments where owner_id = b;
   if cardinality(v_fail) > 0 then raise exception 'FAIL phase28 (8): %', array_to_string(v_fail, '; '); end if;
 end $$;
 

@@ -111,14 +111,22 @@ describe('uploadTitleOf: the name kept as the title', () => {
   });
 });
 
-describe('storageKeyFor: the key is the hash, never the name', () => {
-  it('is u/ followed by the hash', () => {
-    expect(storageKeyFor(HASH)).toBe(`u/${HASH}`);
+describe('storageKeyFor: the key is the account and the hash, never the name', () => {
+  const ACCOUNT = '0f1e2d3c-4b5a-4968-8776-655443322110';
+
+  it('is u/, the account id, / and the hash (Phase 28, 248)', () => {
+    expect(storageKeyFor(HASH, ACCOUNT)).toBe(`u/${ACCOUNT}/${HASH}`);
   });
 
   it('throws for a hash that is not 64 lower-case hex characters', () => {
     for (const bad of ['A'.repeat(64), 'a'.repeat(63), `${'a'.repeat(63)}g`, '../etc/passwd', '']) {
-      expect(() => storageKeyFor(bad)).toThrow();
+      expect(() => storageKeyFor(bad, ACCOUNT)).toThrow();
+    }
+  });
+
+  it('throws for an account id that is not a lower-case uuid', () => {
+    for (const bad of ['', '..', ACCOUNT.toUpperCase(), `${ACCOUNT}/x`, 'u/../etc']) {
+      expect(() => storageKeyFor(HASH, bad)).toThrow();
     }
   });
 });

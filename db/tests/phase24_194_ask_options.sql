@@ -339,7 +339,7 @@ begin
   select count(*) into v_n from workspace_request_options;
   for v_case in
     select * from (values
-      ('a stranger', 'authenticated', v_other::text, '42501'),
+      ('a stranger', 'authenticated', v_other::text, '23503' /* Phase 28 (248): any account may ask; a uid with no account fails on owner_id's key */),
       ('a caller with no uid', 'authenticated', '', '42501'),
       ('anon', 'anon', '', '42501')
     ) as x(label, role, sub, want)

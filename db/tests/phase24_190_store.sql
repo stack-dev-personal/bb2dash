@@ -251,6 +251,8 @@ do $$
 declare
   c_host  constant text := 'https://goultdzqcavefcgnifdy.supabase.co/storage/v1/object/sign/workspace-uploads/';
   v_owner uuid := app_owner();
+  -- Phase 28 (248): an upload's key is u/<account>/<sha256>.
+  v_pre text := 'u/' || app_owner()::text || '/';
   v_other uuid := gen_random_uuid();
   v_sha_a text := md5('w76-190-a') || md5('w76-190-a2');
   v_sha_b text := md5('w76-190-b') || md5('w76-190-b2');
@@ -271,8 +273,8 @@ begin
   if v_owner is null then
     raise exception 'FAIL phase24_190: app_owner() returned null, so the owner cannot be simulated';
   end if;
-  v_url_a := c_host || 'u/' || v_sha_a || '?token=synthetic-a';
-  v_url_b := c_host || 'u/' || v_sha_b || '?token=synthetic-b';
+  v_url_a := c_host || v_pre || v_sha_a || '?token=synthetic-a';
+  v_url_b := c_host || v_pre || v_sha_b || '?token=synthetic-b';
   v_vec1 := ('[' || array_to_string(array(select case when i = 1 then 1 else 0 end
                                            from generate_series(1, 384) i), ',') || ']')::extensions.vector(384);
   v_vec2 := ('[' || array_to_string(array(select case when i = 2 then 1 else 0 end
@@ -295,7 +297,7 @@ begin
          d.signed_url_expires_at is not null as has_expiry, d.claimed_by, d.conversation_id, d.error_code
     into v_row from workspace_documents d where d.id = v_a;
   if not found or v_row.kind <> 'upload' or v_row.title <> 'w76 190 first'
-     or v_row.storage_key <> 'u/' || v_sha_a or v_row.sha256 <> v_sha_a
+     or v_row.storage_key <> v_pre || v_sha_a or v_row.sha256 <> v_sha_a
      or v_row.mime <> 'application/pdf' or v_row.byte_size <> 1234 or v_row.state <> 'stored'
      or v_row.attempts <> 0 or v_row.signed_url <> v_url_a or not v_row.has_expiry
      or v_row.claimed_by is not null or v_row.conversation_id is not null or v_row.error_code is not null then
@@ -338,11 +340,11 @@ begin
       ('a size over 20 MiB', '23514', format('select public.workspace_upload_register(%L, ''t'', ''text/plain'', 20971521, %L, now(), null)', v_sha_b, v_url_b)),
       ('a blank title', '23514', format('select public.workspace_upload_register(%L, ''   '', ''text/plain'', 10, %L, now(), null)', v_sha_b, v_url_b)),
       ('a 201-character title', '23514', format('select public.workspace_upload_register(%L, repeat(''t'', 201), ''text/plain'', 10, %L, now(), null)', v_sha_b, v_url_b)),
-      ('a link on another host', '23514', format('select public.workspace_upload_register(%L, ''t'', ''text/plain'', 10, %L, now(), null)', v_sha_b, 'https://evil.example.com/storage/v1/object/sign/workspace-uploads/u/' || v_sha_b || '?token=x')),
+      ('a link on another host', '23514', format('select public.workspace_upload_register(%L, ''t'', ''text/plain'', 10, %L, now(), null)', v_sha_b, 'https://evil.example.com/storage/v1/object/sign/workspace-uploads/' || v_pre || v_sha_b || '?token=x')),
       ('a link under another bucket', '23514', format('select public.workspace_upload_register(%L, ''t'', ''text/plain'', 10, %L, now(), null)', v_sha_b, replace(v_url_b, 'workspace-uploads', 'bb-files'))),
-      ('a link ending in another key', '23514', format('select public.workspace_upload_register(%L, ''t'', ''text/plain'', 10, %L, now(), null)', v_sha_b, c_host || 'u/' || v_sha_c || '?token=x')),
-      ('a link with no query string', '23514', format('select public.workspace_upload_register(%L, ''t'', ''text/plain'', 10, %L, now(), null)', v_sha_b, c_host || 'u/' || v_sha_b)),
-      ('a link with an empty query string', '23514', format('select public.workspace_upload_register(%L, ''t'', ''text/plain'', 10, %L, now(), null)', v_sha_b, c_host || 'u/' || v_sha_b || '?')),
+      ('a link ending in another key', '23514', format('select public.workspace_upload_register(%L, ''t'', ''text/plain'', 10, %L, now(), null)', v_sha_b, c_host || v_pre || v_sha_c || '?token=x')),
+      ('a link with no query string', '23514', format('select public.workspace_upload_register(%L, ''t'', ''text/plain'', 10, %L, now(), null)', v_sha_b, c_host || v_pre || v_sha_b)),
+      ('a link with an empty query string', '23514', format('select public.workspace_upload_register(%L, ''t'', ''text/plain'', 10, %L, now(), null)', v_sha_b, c_host || v_pre || v_sha_b || '?')),
       ('a link with white space in it', '23514', format('select public.workspace_upload_register(%L, ''t'', ''text/plain'', 10, %L, now(), null)', v_sha_b, v_url_b || ' x')),
       ('no expiry', '23514', format('select public.workspace_upload_register(%L, ''t'', ''text/plain'', 10, %L, null, null)', v_sha_b, v_url_b)),
       ('an unknown course', '23503', format('select public.workspace_upload_register(%L, ''t'', ''text/plain'', 10, %L, now(), ''NO.SUCH.COURSE'')', v_sha_b, v_url_b))
@@ -361,7 +363,7 @@ begin
   if v_course is not null then
     v_out := pg_temp.w76_call('authenticated', v_owner::text, format(
       'public.workspace_upload_register(%L, %L, %L, 5, %L, now() + interval ''7 days'', %L)',
-      v_sha_c, 'w76 190 third', 'text/markdown', c_host || 'u/' || v_sha_c || '?token=c', v_course));
+      v_sha_c, 'w76 190 third', 'text/markdown', c_host || v_pre || v_sha_c || '?token=c', v_course));
     v_c := (v_out->>'id')::bigint;
     if (select d.course_id from workspace_documents d where d.id = v_c) is distinct from v_course then
       raise exception 'FAIL 1e: the course was not stored';
@@ -369,7 +371,7 @@ begin
   else
     v_out := pg_temp.w76_call('authenticated', v_owner::text, format(
       'public.workspace_upload_register(%L, %L, %L, 5, %L, now() + interval ''7 days'', null)',
-      v_sha_c, 'w76 190 third', 'text/markdown', c_host || 'u/' || v_sha_c || '?token=c'));
+      v_sha_c, 'w76 190 third', 'text/markdown', c_host || v_pre || v_sha_c || '?token=c'));
     v_c := (v_out->>'id')::bigint;
   end if;
 
@@ -377,7 +379,7 @@ begin
   -- 1f. Retry: a failed upload, and only a failed one.
   -- -------------------------------------------------------------------------------------------
   v_got := pg_temp.w76_try('authenticated', v_owner::text,
-    format('select public.workspace_upload_retry(%s, %L, now() + interval ''7 days'')', v_c, c_host || 'u/' || v_sha_c || '?token=c2'));
+    format('select public.workspace_upload_retry(%s, %L, now() + interval ''7 days'')', v_c, c_host || v_pre || v_sha_c || '?token=c2'));
   if v_got <> '22023' then
     raise exception 'FAIL 1f: retry of a stored upload ended with [%], expected 22023', v_got;
   end if;
@@ -387,7 +389,7 @@ begin
     raise exception 'FAIL 1f: retry of a missing row ended with [%], expected 22023', v_got;
   end if;
   v_got := pg_temp.w76_try('authenticated', v_owner::text,
-    format('select public.workspace_upload_retry(%s, %L, now() + interval ''7 days'')', v_a, c_host || 'u/' || v_sha_c || '?token=x'));
+    format('select public.workspace_upload_retry(%s, %L, now() + interval ''7 days'')', v_a, c_host || v_pre || v_sha_c || '?token=x'));
   if v_got <> '23514' then
     raise exception 'FAIL 1f: retry with a link for another key ended with [%], expected 23514', v_got;
   end if;
@@ -425,14 +427,14 @@ begin
 
   v_out := pg_temp.w76_call('authenticated', v_owner::text,
     format('public.workspace_document_delete(%s, false)', v_a));
-  if v_out->>'state' <> 'deleting' or v_out->>'storage_key' <> 'u/' || v_sha_a
+  if v_out->>'state' <> 'deleting' or v_out->>'storage_key' <> v_pre || v_sha_a
      or v_out->>'kind' <> 'upload' or (v_out->>'id')::bigint <> v_a then
     raise exception 'FAIL 1g: the first delete call returned %', v_out;
   end if;
   select d.state, d.signed_url, d.signed_url_expires_at, d.storage_key, d.claimed_by into v_row
     from workspace_documents d where d.id = v_a;
   if v_row.state <> 'deleting' or v_row.signed_url is not null or v_row.signed_url_expires_at is not null
-     or v_row.storage_key <> 'u/' || v_sha_a then
+     or v_row.storage_key <> v_pre || v_sha_a then
     raise exception 'FAIL 1g: after the first call the row reads %', row_to_json(v_row);
   end if;
   if (select count(*) from workspace_document_text t where t.document_id = v_a) <> 0
@@ -442,7 +444,7 @@ begin
   -- Repeatable: the same key again.
   v_out := pg_temp.w76_call('authenticated', v_owner::text,
     format('public.workspace_document_delete(%s, false)', v_a));
-  if v_out->>'state' <> 'deleting' or v_out->>'storage_key' <> 'u/' || v_sha_a then
+  if v_out->>'state' <> 'deleting' or v_out->>'storage_key' <> v_pre || v_sha_a then
     raise exception 'FAIL 1g: a second first-step call returned %', v_out;
   end if;
   -- A row in deleting still holds its hash, so the same file is not registered again.
@@ -462,7 +464,7 @@ begin
   -- The second step drops the row.
   v_out := pg_temp.w76_call('authenticated', v_owner::text,
     format('public.workspace_document_delete(%s, true)', v_a));
-  if v_out->>'state' <> 'deleted' or v_out->>'storage_key' <> 'u/' || v_sha_a then
+  if v_out->>'state' <> 'deleted' or v_out->>'storage_key' <> v_pre || v_sha_a then
     raise exception 'FAIL 1g: the second step returned %', v_out;
   end if;
   if exists (select 1 from workspace_documents d where d.id = v_a) then
@@ -479,11 +481,11 @@ begin
   -- -------------------------------------------------------------------------------------------
   for v_case in
     select * from (values
-      ('a stranger registering', 'authenticated', v_other::text, '42501', format('select public.workspace_upload_register(%L, ''t'', ''text/plain'', 10, %L, now() + interval ''7 days'', null)', v_sha_b, v_url_b)),
+      ('a stranger registering', 'authenticated', v_other::text, '23514' /* Phase 28 (248): any account may register, under its own key; this link names another account's */, format('select public.workspace_upload_register(%L, ''t'', ''text/plain'', 10, %L, now() + interval ''7 days'', null)', v_sha_b, v_url_b)),
       ('a caller with no uid registering', 'authenticated', '', '42501', format('select public.workspace_upload_register(%L, ''t'', ''text/plain'', 10, %L, now() + interval ''7 days'', null)', v_sha_b, v_url_b)),
-      ('a stranger registering a hash that exists', 'authenticated', v_other::text, '42501', format('select public.workspace_upload_register(%L, ''t'', ''text/plain'', 10, %L, now() + interval ''7 days'', null)', v_sha_c, c_host || 'u/' || v_sha_c || '?token=c')),
-      ('a stranger retrying', 'authenticated', v_other::text, '42501', format('select public.workspace_upload_retry(%s, %L, now() + interval ''7 days'')', v_c, v_url_a)),
-      ('a stranger deleting', 'authenticated', v_other::text, '42501', format('select public.workspace_document_delete(%s, false)', v_c)),
+      ('a stranger registering a hash that exists', 'authenticated', v_other::text, '23514' /* Phase 28 (248) */, format('select public.workspace_upload_register(%L, ''t'', ''text/plain'', 10, %L, now() + interval ''7 days'', null)', v_sha_c, c_host || v_pre || v_sha_c || '?token=c')),
+      ('a stranger retrying', 'authenticated', v_other::text, '22023' /* Phase 28 (248): another account's document does not exist for it */, format('select public.workspace_upload_retry(%s, %L, now() + interval ''7 days'')', v_c, v_url_a)),
+      ('a stranger deleting', 'authenticated', v_other::text, '22023' /* Phase 28 (248) */, format('select public.workspace_document_delete(%s, false)', v_c)),
       ('a caller with no uid deleting', 'authenticated', '', '42501', format('select public.workspace_document_delete(%s, false)', v_c)),
       ('anon registering', 'anon', '', '42501', format('select public.workspace_upload_register(%L, ''t'', ''text/plain'', 10, %L, now() + interval ''7 days'', null)', v_sha_b, v_url_b)),
       ('anon deleting', 'anon', '', '42501', format('select public.workspace_document_delete(%s, false)', v_c))
@@ -505,7 +507,7 @@ begin
   for v_case in
     select * from (values
       ('a direct insert into workspace_documents', v_owner::text, '42501',
-       format('insert into workspace_documents (kind, title, mime, byte_size, sha256, storage_key) values (''upload'', ''x'', ''text/plain'', 1, %L, %L)', v_sha_b, 'u/' || v_sha_b)),
+       format('insert into workspace_documents (kind, title, mime, byte_size, sha256, storage_key) values (''upload'', ''x'', ''text/plain'', 1, %L, %L)', v_sha_b, v_pre || v_sha_b)),
       ('a direct update of signed_url', v_owner::text, '42501',
        format('update workspace_documents set signed_url = %L, signed_url_expires_at = now() where id = %s', v_url_b, v_c)),
       ('a direct update of state', v_owner::text, '42501',
@@ -567,7 +569,7 @@ begin
       ('a memory row with a type', '23514',
        format('insert into workspace_documents (kind, title, conversation_id, mime) values (''memory'', ''m'', %L, ''text/plain'')', gen_random_uuid())),
       ('an upload with a conversation', '23514',
-       format('insert into workspace_documents (kind, title, mime, byte_size, sha256, storage_key, conversation_id) values (''upload'', ''u'', ''text/plain'', 1, %L, %L, %L)', v_sha_b, 'u/' || v_sha_b, v_conv)),
+       format('insert into workspace_documents (kind, title, mime, byte_size, sha256, storage_key, conversation_id) values (''upload'', ''u'', ''text/plain'', 1, %L, %L, %L)', v_sha_b, v_pre || v_sha_b, v_conv)),
       ('an upload whose hash is short', '23514',
        'insert into workspace_documents (kind, title, mime, byte_size, sha256, storage_key) values (''upload'', ''u'', ''text/plain'', 1, ''abc'', ''u/abc'')'),
       ('an upload whose hash is upper case', '23514',
@@ -575,29 +577,29 @@ begin
       ('an upload with no hash', '23514',
        'insert into workspace_documents (kind, title, mime, byte_size, storage_key) values (''upload'', ''u'', ''text/plain'', 1, ''u/x'')'),
       ('an upload whose key is not u/ + its hash', '23514',
-       format('insert into workspace_documents (kind, title, mime, byte_size, sha256, storage_key) values (''upload'', ''u'', ''text/plain'', 1, %L, %L)', v_sha_b, 'u/' || v_sha_c)),
+       format('insert into workspace_documents (kind, title, mime, byte_size, sha256, storage_key) values (''upload'', ''u'', ''text/plain'', 1, %L, %L)', v_sha_b, v_pre || v_sha_c)),
       ('an upload whose key has an upper-case letter', '23514',
        format('insert into workspace_documents (kind, title, mime, byte_size, sha256, storage_key) values (''upload'', ''u'', ''text/plain'', 1, %L, ''U/A'')', v_sha_b)),
       ('an upload with a link on another host', '23514',
-       format('insert into workspace_documents (kind, title, mime, byte_size, sha256, storage_key, signed_url, signed_url_expires_at) values (''upload'', ''u'', ''text/plain'', 1, %L, %L, %L, now())', v_sha_b, 'u/' || v_sha_b, 'https://evil.example.com/storage/v1/object/sign/workspace-uploads/u/' || v_sha_b || '?t=1')),
+       format('insert into workspace_documents (kind, title, mime, byte_size, sha256, storage_key, signed_url, signed_url_expires_at) values (''upload'', ''u'', ''text/plain'', 1, %L, %L, %L, now())', v_sha_b, v_pre || v_sha_b, 'https://evil.example.com/storage/v1/object/sign/workspace-uploads/' || v_pre || v_sha_b || '?t=1')),
       ('an upload with a link under another bucket', '23514',
-       format('insert into workspace_documents (kind, title, mime, byte_size, sha256, storage_key, signed_url, signed_url_expires_at) values (''upload'', ''u'', ''text/plain'', 1, %L, %L, %L, now())', v_sha_b, 'u/' || v_sha_b, replace(v_url_b, 'workspace-uploads', 'bb-files'))),
+       format('insert into workspace_documents (kind, title, mime, byte_size, sha256, storage_key, signed_url, signed_url_expires_at) values (''upload'', ''u'', ''text/plain'', 1, %L, %L, %L, now())', v_sha_b, v_pre || v_sha_b, replace(v_url_b, 'workspace-uploads', 'bb-files'))),
       ('an upload with a link ending in another key', '23514',
-       format('insert into workspace_documents (kind, title, mime, byte_size, sha256, storage_key, signed_url, signed_url_expires_at) values (''upload'', ''u'', ''text/plain'', 1, %L, %L, %L, now())', v_sha_b, 'u/' || v_sha_b, c_host || 'u/' || v_sha_c || '?t=1')),
+       format('insert into workspace_documents (kind, title, mime, byte_size, sha256, storage_key, signed_url, signed_url_expires_at) values (''upload'', ''u'', ''text/plain'', 1, %L, %L, %L, now())', v_sha_b, v_pre || v_sha_b, c_host || v_pre || v_sha_c || '?t=1')),
       ('a link without its expiry', '23514',
-       format('insert into workspace_documents (kind, title, mime, byte_size, sha256, storage_key, signed_url) values (''upload'', ''u'', ''text/plain'', 1, %L, %L, %L)', v_sha_b, 'u/' || v_sha_b, v_url_b)),
+       format('insert into workspace_documents (kind, title, mime, byte_size, sha256, storage_key, signed_url) values (''upload'', ''u'', ''text/plain'', 1, %L, %L, %L)', v_sha_b, v_pre || v_sha_b, v_url_b)),
       ('a state off the six', '23514',
-       format('insert into workspace_documents (kind, title, mime, byte_size, sha256, storage_key, state) values (''upload'', ''u'', ''text/plain'', 1, %L, %L, ''paused'')', v_sha_b, 'u/' || v_sha_b)),
+       format('insert into workspace_documents (kind, title, mime, byte_size, sha256, storage_key, state) values (''upload'', ''u'', ''text/plain'', 1, %L, %L, ''paused'')', v_sha_b, v_pre || v_sha_b)),
       ('an error code off the ten', '23514',
-       format('insert into workspace_documents (kind, title, mime, byte_size, sha256, storage_key, error_code) values (''upload'', ''u'', ''text/plain'', 1, %L, %L, ''nope'')', v_sha_b, 'u/' || v_sha_b)),
+       format('insert into workspace_documents (kind, title, mime, byte_size, sha256, storage_key, error_code) values (''upload'', ''u'', ''text/plain'', 1, %L, %L, ''nope'')', v_sha_b, v_pre || v_sha_b)),
       ('four attempts', '23514',
-       format('insert into workspace_documents (kind, title, mime, byte_size, sha256, storage_key, attempts) values (''upload'', ''u'', ''text/plain'', 1, %L, %L, 4)', v_sha_b, 'u/' || v_sha_b)),
+       format('insert into workspace_documents (kind, title, mime, byte_size, sha256, storage_key, attempts) values (''upload'', ''u'', ''text/plain'', 1, %L, %L, 4)', v_sha_b, v_pre || v_sha_b)),
       ('a type off the six', '23514',
-       format('insert into workspace_documents (kind, title, mime, byte_size, sha256, storage_key) values (''upload'', ''u'', ''image/png'', 1, %L, %L)', v_sha_b, 'u/' || v_sha_b)),
+       format('insert into workspace_documents (kind, title, mime, byte_size, sha256, storage_key) values (''upload'', ''u'', ''image/png'', 1, %L, %L)', v_sha_b, v_pre || v_sha_b)),
       ('a 20 MiB + 1 file', '23514',
-       format('insert into workspace_documents (kind, title, mime, byte_size, sha256, storage_key) values (''upload'', ''u'', ''text/plain'', 20971521, %L, %L)', v_sha_b, 'u/' || v_sha_b)),
+       format('insert into workspace_documents (kind, title, mime, byte_size, sha256, storage_key) values (''upload'', ''u'', ''text/plain'', 20971521, %L, %L)', v_sha_b, v_pre || v_sha_b)),
       ('a second upload with a hash that is held', '23505',
-       format('insert into workspace_documents (kind, title, mime, byte_size, sha256, storage_key) values (''upload'', ''dup'', ''text/plain'', 1, %L, %L)', v_sha_c, 'u/' || v_sha_c)),
+       format('insert into workspace_documents (kind, title, mime, byte_size, sha256, storage_key) values (''upload'', ''dup'', ''text/plain'', 1, %L, %L)', v_sha_c, v_pre || v_sha_c)),
       ('a first unit', 'ok:1',
        format('insert into workspace_document_text (document_id, unit_kind, unit_no, text) values (%s, ''doc'', 1, ''w76 190 unit'')', v_c)),
       ('a second unit with one (document, kind, number)', '23505',

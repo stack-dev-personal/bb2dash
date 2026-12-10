@@ -313,7 +313,7 @@ begin
   end if;
 
   -- A stranger cannot.
-  if pg_temp.w76_try('authenticated', v_other::text, format('select public.workspace_document_delete(%s, false)', v_doc)) <> '42501' then
+  if pg_temp.w76_try('authenticated', v_other::text, format('select public.workspace_document_delete(%s, false)', v_doc)) <> '22023' then  -- Phase 28 (248): another account's item does not exist for it
     raise exception 'FAIL 4: a stranger deleting a remembered item did not end in 42501';
   end if;
   v_out := pg_temp.w76_call('authenticated', v_owner::text, format('public.workspace_document_delete(%s, false)', v_doc));
