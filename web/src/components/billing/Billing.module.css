@@ -1,0 +1,242 @@
+/* Phase 31 (brief 127): the billing pages. Tokens only (globals.css, tokens.module.css). */
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  max-width: var(--content-max);
+}
+
+/* The test-mode line: always on every billing page, so nobody mistakes the stub for a real charge. */
+.testMode {
+  composes: tagOutline from '@/styles/tokens.module.css';
+  align-self: flex-start;
+}
+.testModeNote {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+  max-width: 72ch;
+}
+
+.notice {
+  composes: cardLg from '@/styles/tokens.module.css';
+  font-size: var(--text-14);
+}
+.error {
+  composes: errorNotice from '@/styles/tokens.module.css';
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  font-size: var(--text-14);
+}
+
+/* Plan cards: as many columns as fit at a readable width, each the same height. */
+.plans {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(28ch, 1fr));
+  gap: var(--space-6);
+}
+.plan {
+  composes: cardLg from '@/styles/tokens.module.css';
+  gap: var(--space-4);
+}
+/* Added beside .plan (not composed from it: a local class composing one that composes another
+   file's class lost the card under Turbopack). */
+.planCurrent {
+  box-shadow: var(--shadow-hover);
+}
+.planHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.planName {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-weight: var(--font-heading-weight);
+  font-size: var(--text-lg);
+}
+.price {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-1);
+}
+.priceFigure {
+  font-family: var(--font-heading);
+  font-size: var(--text-2xl);
+}
+.priceUnit {
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+}
+.tagline {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: var(--text-14);
+}
+.features {
+  margin: 0;
+  padding-left: var(--space-6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  font-size: var(--text-14);
+  flex: 1;
+}
+.planAction {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.currentTag {
+  composes: tagAccent from '@/styles/tokens.module.css';
+}
+
+/* The overview */
+.panel {
+  composes: cardLg from '@/styles/tokens.module.css';
+  gap: var(--space-4);
+}
+.panelTitle {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-weight: var(--font-heading-weight);
+  font-size: var(--text-lg);
+}
+.facts {
+  margin: 0;
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--space-2) var(--space-6);
+  font-size: var(--text-14);
+}
+.facts dt {
+  color: var(--color-muted);
+}
+.facts dd {
+  margin: 0;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+.btnPrimary {
+  composes: btnPrimary from '@/styles/tokens.module.css';
+}
+.btnSecondary {
+  composes: btnSecondary from '@/styles/tokens.module.css';
+}
+.btnGhost {
+  composes: btnGhost from '@/styles/tokens.module.css';
+  align-self: flex-start;
+}
+
+/* The month's AI allowance: a bar, its figure beside it in words. */
+.meter {
+  appearance: none;
+  width: 100%;
+  height: var(--size-8);
+  border: 0;
+  border-radius: var(--radius-bar);
+  background: var(--color-neutral-900);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+  color: var(--color-accent);
+}
+.meter::-webkit-progress-bar {
+  background: var(--color-neutral-900);
+}
+.meter::-webkit-progress-value {
+  background: var(--color-accent);
+}
+.meter::-moz-progress-bar {
+  background: var(--color-accent);
+}
+/* The allowance used up: the one red the palette keeps for alarms. */
+.meterOver {
+  color: var(--color-accent-500);
+}
+.meterOver::-webkit-progress-value {
+  background: var(--color-accent-500);
+}
+.meterOver::-moz-progress-bar {
+  background: var(--color-accent-500);
+}
+.muted {
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+  margin: 0;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-14);
+}
+.table th {
+  text-align: left;
+  font-weight: var(--font-weight-medium);
+  color: var(--color-muted);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: var(--size-underline) solid var(--color-divider);
+}
+.table td {
+  padding: var(--space-2) var(--space-3);
+  border-bottom: var(--size-underline) solid var(--color-divider);
+}
+.table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The fake checkout: an order summary and a card form, side by side where they fit. */
+.checkout {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(32ch, 1fr));
+  gap: var(--space-8);
+  align-items: start;
+  max-width: 96ch;
+}
+.form {
+  composes: cardLg from '@/styles/tokens.module.css';
+  gap: var(--space-4);
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+}
+.input {
+  composes: input from '@/styles/tokens.module.css';
+  font-family: var(--font-mono);
+}
+.row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-4);
+}
+.hint {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+}
+.total {
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--text-md);
+  font-weight: var(--font-weight-semibold);
+  padding-top: var(--space-3);
+  border-top: var(--size-underline) solid var(--color-divider);
+}
+
+.locked {
+  composes: cardLg from '@/styles/tokens.module.css';
+  gap: var(--space-3);
+  font-size: var(--text-14);
+}

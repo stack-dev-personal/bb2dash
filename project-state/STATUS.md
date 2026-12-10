@@ -3101,3 +3101,26 @@ Remaining advisor items: ~~7 pre-existing mutable `search_path` functions (`set_
   (Phase 15); pinning a SQL function also stops Postgres inlining it, and the re-time after the pin put the hybrid
   search at a 36.9 ms median over five runs, against the 60 ms ceiling.
 * Never ship the service key to a browser; anon key is insert-only by design.
+
+## Phase 31 (sprint 4): billing stub, Stripe test mode, 2026-12-10: built and verified locally, **not on any Supabase project, not merged**
+
+Brief `docs/planning/sprint-4-saas/127_PHASE31_BRIEF_billing-stub.md` (intake 122 Q6 default (b), taken by Stack
+2026-12-10). Branch `claude/project-thread-botkv2`. Migrations 270-272 of block 270-279.
+
+* **Shipped on the branch:** plans (Free, Student $6, Plus $12, a comped Owner plan), Stripe-shaped customers,
+  subscriptions, invoices and checkout sessions per `owner_id`; one idempotent reducer `billing_apply_event` and one
+  read `billing_entitlements`; edge functions `billing` (checkout, portal, fake provider) and `billing-webhook`
+  (signature-checked, live-mode refused); a Stripe adapter that refuses any non-test key; `/billing`,
+  `/billing/plans`, a fake checkout and portal, a "Plan and billing" account-menu row, `<EntitlementGate>`;
+  `scripts/stripe-test-setup.mjs` for Stack's test account.
+* **Verified:** SQL suite on a local Postgres, 18 unit tests, a 13-step end-to-end run against the real reducer, a
+  browser walk of every page, web tests, lint, typecheck, build, token audit (brief 127 §5). The one red web test,
+  `PlannerWeek.series` "All events", fails the same on the base commit and is not this phase's. On Phase 28's local
+  stack (supabase/postgres 17, 001-245) 270-272 apply clean, Phase 28's isolation test still passes, and this suite passes.
+* **Not done:** nothing deployed (no Supabase branch exists; Phase 28 proves tenancy on a local container); no real
+  Stripe call (needs Stack's test keys). Built since: migration 273, the plan course limit (per term, per subject
+  and number, 23514 "billing: course limit"; brief 127 Appendix A), verified on a local stand-in and on Phase 28's
+  full stack (240-249, bridge off); the `/billing` AI meter checked against Phase 30's real `ai_usage_month` (262).
+* **Next:** Stack took B-1 to B-4 as built (2026-12-10; plans "for now"). He creates a Stripe test account and sets
+  `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` with brief 127 §6. Applying 270-272 and deploying the two functions
+  on the project waits for Phase 28's tenancy cut-over, after Fall grades post (Stack, 2026-12-10).

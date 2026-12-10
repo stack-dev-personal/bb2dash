@@ -80,6 +80,279 @@ export type Database = {
           },
         ]
       }
+      billing_checkout_sessions: {
+        Row: {
+          completed_at: string | null
+          created_at: string
+          expires_at: string
+          owner_id: string
+          plan_id: string
+          provider: string
+          provider_session_id: string
+          status: string
+          url: string
+        }
+        Insert: {
+          completed_at?: string | null
+          created_at?: string
+          expires_at?: string
+          owner_id: string
+          plan_id: string
+          provider: string
+          provider_session_id: string
+          status?: string
+          url: string
+        }
+        Update: {
+          completed_at?: string | null
+          created_at?: string
+          expires_at?: string
+          owner_id?: string
+          plan_id?: string
+          provider?: string
+          provider_session_id?: string
+          status?: string
+          url?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "billing_checkout_sessions_plan_id_fkey"
+            columns: ["plan_id"]
+            isOneToOne: false
+            referencedRelation: "billing_plans"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      billing_customers: {
+        Row: {
+          created_at: string
+          owner_id: string
+          provider: string
+          provider_customer_id: string
+        }
+        Insert: {
+          created_at?: string
+          owner_id: string
+          provider: string
+          provider_customer_id: string
+        }
+        Update: {
+          created_at?: string
+          owner_id?: string
+          provider?: string
+          provider_customer_id?: string
+        }
+        Relationships: []
+      }
+      billing_grants: {
+        Row: {
+          expires_at: string | null
+          granted_at: string
+          owner_id: string
+          plan_id: string
+          reason: string
+        }
+        Insert: {
+          expires_at?: string | null
+          granted_at?: string
+          owner_id: string
+          plan_id: string
+          reason: string
+        }
+        Update: {
+          expires_at?: string | null
+          granted_at?: string
+          owner_id?: string
+          plan_id?: string
+          reason?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "billing_grants_plan_id_fkey"
+            columns: ["plan_id"]
+            isOneToOne: false
+            referencedRelation: "billing_plans"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      billing_invoices: {
+        Row: {
+          amount_due_cents: number
+          amount_paid_cents: number
+          currency: string
+          hosted_invoice_url: string | null
+          id: number
+          invoice_created_at: string
+          last_event_at: string
+          number: string | null
+          owner_id: string
+          period_end: string | null
+          period_start: string | null
+          provider: string
+          provider_invoice_id: string
+          provider_subscription_id: string | null
+          status: string
+        }
+        Insert: {
+          amount_due_cents: number
+          amount_paid_cents: number
+          currency?: string
+          hosted_invoice_url?: string | null
+          id?: number
+          invoice_created_at: string
+          last_event_at: string
+          number?: string | null
+          owner_id: string
+          period_end?: string | null
+          period_start?: string | null
+          provider: string
+          provider_invoice_id: string
+          provider_subscription_id?: string | null
+          status: string
+        }
+        Update: {
+          amount_due_cents?: number
+          amount_paid_cents?: number
+          currency?: string
+          hosted_invoice_url?: string | null
+          id?: number
+          invoice_created_at?: string
+          last_event_at?: string
+          number?: string | null
+          owner_id?: string
+          period_end?: string | null
+          period_start?: string | null
+          provider?: string
+          provider_invoice_id?: string
+          provider_subscription_id?: string | null
+          status?: string
+        }
+        Relationships: []
+      }
+      billing_plans: {
+        Row: {
+          active: boolean
+          ai_modes: string[]
+          ai_monthly_cap_usd_micros: number | null
+          allowed_model_tiers: string[]
+          billing_interval: string
+          created_at: string
+          currency: string
+          features: string[]
+          id: string
+          is_public: boolean
+          max_courses: number | null
+          name: string
+          price_cents: number
+          price_lookup_key: string | null
+          sort_order: number
+          tagline: string
+        }
+        Insert: {
+          active?: boolean
+          ai_modes: string[]
+          ai_monthly_cap_usd_micros?: number | null
+          allowed_model_tiers: string[]
+          billing_interval?: string
+          created_at?: string
+          currency?: string
+          features?: string[]
+          id: string
+          is_public?: boolean
+          max_courses?: number | null
+          name: string
+          price_cents: number
+          price_lookup_key?: string | null
+          sort_order?: number
+          tagline?: string
+        }
+        Update: {
+          active?: boolean
+          ai_modes?: string[]
+          ai_monthly_cap_usd_micros?: number | null
+          allowed_model_tiers?: string[]
+          billing_interval?: string
+          created_at?: string
+          currency?: string
+          features?: string[]
+          id?: string
+          is_public?: boolean
+          max_courses?: number | null
+          name?: string
+          price_cents?: number
+          price_lookup_key?: string | null
+          sort_order?: number
+          tagline?: string
+        }
+        Relationships: []
+      }
+      billing_subscriptions: {
+        Row: {
+          cancel_at_period_end: boolean
+          canceled_at: string | null
+          created_at: string
+          current_period_end: string | null
+          current_period_start: string | null
+          ended_at: string | null
+          id: number
+          last_event_at: string
+          owner_id: string
+          plan_id: string
+          provider: string
+          provider_customer_id: string
+          provider_subscription_id: string
+          status: string
+          trial_end: string | null
+          updated_at: string
+        }
+        Insert: {
+          cancel_at_period_end?: boolean
+          canceled_at?: string | null
+          created_at?: string
+          current_period_end?: string | null
+          current_period_start?: string | null
+          ended_at?: string | null
+          id?: number
+          last_event_at: string
+          owner_id: string
+          plan_id: string
+          provider: string
+          provider_customer_id: string
+          provider_subscription_id: string
+          status: string
+          trial_end?: string | null
+          updated_at?: string
+        }
+        Update: {
+          cancel_at_period_end?: boolean
+          canceled_at?: string | null
+          created_at?: string
+          current_period_end?: string | null
+          current_period_start?: string | null
+          ended_at?: string | null
+          id?: number
+          last_event_at?: string
+          owner_id?: string
+          plan_id?: string
+          provider?: string
+          provider_customer_id?: string
+          provider_subscription_id?: string
+          status?: string
+          trial_end?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "billing_subscriptions_plan_id_fkey"
+            columns: ["plan_id"]
+            isOneToOne: false
+            referencedRelation: "billing_plans"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       announcement_review_attempts: {
         Row: {
           announcement_id: number
@@ -5597,6 +5870,22 @@ export type Database = {
       }
       link_file_sessions: { Args: { p_sync_run_id: number }; Returns: Json }
       link_reading_files: { Args: { p_sync_run_id: number }; Returns: Json }
+      billing_entitlements: {
+        Args: { p_user?: string }
+        Returns: {
+          ai_modes: string[]
+          ai_monthly_cap_usd_micros: number | null
+          allowed_model_tiers: string[]
+          cancel_at_period_end: boolean
+          current_period_end: string | null
+          max_courses: number | null
+          plan_id: string
+          plan_name: string
+          provider_subscription_id: string | null
+          source: string
+          status: string
+        }[]
+      }
       mark_announcements_seen: { Args: never; Returns: number }
       match_file_text: {
         Args: {
