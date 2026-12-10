@@ -296,5 +296,5 @@ begin
 end $$;
 
 reset role;
-select 'phase31_270_billing: all assertions passed' as result;
+select 'phase31_270_billing: PASS' as result;
 rollback;

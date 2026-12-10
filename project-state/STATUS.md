@@ -3115,9 +3115,10 @@ Brief `docs/planning/sprint-4-saas/127_PHASE31_BRIEF_billing-stub.md` (intake 12
   `scripts/stripe-test-setup.mjs` for Stack's test account.
 * **Verified:** SQL suite on a local Postgres, 18 unit tests, a 13-step end-to-end run against the real reducer, a
   browser walk of every page, web tests, lint, typecheck, build, token audit (brief 127 §5). The one red web test,
-  `PlannerWeek.series` "All events", fails the same on the base commit and is not this phase's.
+  `PlannerWeek.series` "All events", fails the same on the base commit and is not this phase's. On Phase 28's local
+  stack (supabase/postgres 17, 001-245) 270-272 apply clean, Phase 28's isolation test still passes, and this suite passes.
 * **Not done:** nothing deployed (no Supabase branch exists; Phase 28 proves tenancy on a local container); no real
-  Stripe call (needs Stack's test keys); the course-limit trigger waits for Phase 28's `courses.owner_id` (draft in
-  brief 127 Appendix A).
+  Stripe call (needs Stack's test keys); the course-limit trigger (draft 273, brief 127 Appendix A) can follow
+  Phase 28's 245, since `courses.owner_id` comes from 241.
 * **Next:** Stack looks at the screenshots and answers B-1 to B-4 if he wants other defaults; then, on the shared
   Supabase branch, apply 270-272 and deploy the two functions with `BILLING_PROVIDER=fake`.
