@@ -61,3 +61,13 @@ describe('sealed passwords', () => {
     await expect(loadKeyPairs('\n# nothing\n')).rejects.toThrow(/no key/);
   });
 });
+
+describe('the shared sealing module', () => {
+  it('connect/src/shared/sealed.ts is byte-identical to supabase/functions/_shared/sealed.ts', async () => {
+    const { readFileSync } = await import('node:fs');
+    const here = new URL('.', import.meta.url).pathname;
+    const a = readFileSync(`${here}../src/shared/sealed.ts`);
+    const b = readFileSync(`${here}../../supabase/functions/_shared/sealed.ts`);
+    expect(a.equals(b)).toBe(true);
+  });
+});

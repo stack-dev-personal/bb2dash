@@ -4,7 +4,9 @@ import type { Database } from './database.types';
 import { isSupabaseConfigured, supabaseAnonKey, supabaseUrl } from './env';
 
 /** Paths that render without a session. Everything else is guarded. */
-const PUBLIC_PATHS = ['/login', '/privacy', '/terms'];
+// `/api/calendar`: a calendar app fetching a student's feed has no session; the secret link is the
+// credential (Phase 29, migration 253).
+const PUBLIC_PATHS = ['/login', '/privacy', '/terms', '/api/calendar'];
 
 function isPublicPath(pathname: string): boolean {
   return PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));

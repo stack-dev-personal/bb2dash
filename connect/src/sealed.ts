@@ -1,7 +1,8 @@
 /**
  * Opening a sealed Blackboard password, and the worker's key pairs.
  *
- * The scheme (agreed with Phase 30, migration 260): libsodium `crypto_box_seal` (X25519 +
+ * The format is Phase 30's shared module (`supabase/functions/_shared/sealed.ts`, a byte-identical copy in
+ * `./shared/sealed.ts`, checked by test/sealed.test.ts). The scheme (agreed with Phase 30, migration 260): libsodium `crypto_box_seal` (X25519 +
  * XSalsa20-Poly1305) to the worker's public key, sealed in the student's browser. The plaintext is JSON
  * `{"v":1,"owner":"<uuid>","kind":"blackboard_password","secret":"<password>","netid":"<netid>"}`; extra
  * fields are allowed. The worker refuses a payload whose owner or kind is not the job's, so a ciphertext
@@ -18,6 +19,7 @@ import { createHash } from 'node:crypto';
 import sodium from 'libsodium-wrappers';
 
 import type { Credential } from './driver.js';
+import { openSecret, sealSecret, SealedSecretError, type SealedErrorReason, type SealedPayload } from './shared/sealed.js';
 
 export interface KeyPair {
   keyId: string;
@@ -71,15 +73,15 @@ export async function sealPassword(
   payload: { owner: string; netid: string; password: string },
 ): Promise<Uint8Array> {
   await sodium.ready;
-  const json = JSON.stringify({ v: 1, owner: payload.owner, kind: 'blackboard_password', secret: payload.password, netid: payload.netid });
-  return sodium.crypto_box_seal(sodium.from_string(json), publicKey);
+  return sealSecret(sodium, publicKey, { v: 1, owner: payload.owner, kind: 'blackboard_password', secret: payload.password, netid: payload.netid });
 }
 
 const NETID = /^[a-z0-9]{2,32}$/;
 
 /**
- * Opens one sealed password for `owner`. Every failure is one fixed message: nothing about the
- * plaintext, and no hint of which check failed beyond its name.
+ * Opens one sealed password for `owner` through the shared module (Phase 30's `_shared/sealed.ts`, copied
+ * byte for byte to `./shared/sealed.ts`). Every failure is a fixed message naming the check, never the
+ * plaintext.
  */
 export async function openPassword(
   ciphertext: Uint8Array,
@@ -87,31 +89,16 @@ export async function openPassword(
   expected: { owner: string },
 ): Promise<Credential> {
   await sodium.ready;
-  let plain: Uint8Array;
+  let p: SealedPayload;
   try {
-    plain = sodium.crypto_box_seal_open(ciphertext, pair.publicKey, pair.privateKey);
-  } catch {
-    throw new SealedError('the sealed password did not open with this key');
+    p = openSecret(sodium, pair, ciphertext, { owner: expected.owner, kind: 'blackboard_password' });
+  } catch (error) {
+    const reason = error instanceof SealedSecretError ? error.reason : 'open_failed';
+    throw new SealedError(REASON_TEXT[reason]);
   }
-  let payload: unknown;
-  try {
-    payload = JSON.parse(Buffer.from(plain).toString('utf8'));
-  } catch {
-    throw new SealedError('the sealed password is not JSON');
-  } finally {
-    sodium.memzero(plain);
-  }
-  const p = payload as Record<string, unknown>;
-  if (p.v !== 1) throw new SealedError('the sealed password has an unknown version');
-  if (p.owner !== expected.owner) throw new SealedError('the sealed password belongs to another user');
-  if (p.kind !== 'blackboard_password') throw new SealedError('the sealed secret is not a Blackboard password');
-  if (typeof p.secret !== 'string' || p.secret.length === 0 || p.secret.length > 256) {
-    throw new SealedError('the sealed password is empty or too long');
-  }
+  if (p.secret.length > 256) throw new SealedError('the sealed password is empty or too long');
   if (typeof p.netid !== 'string' || !NETID.test(p.netid)) throw new SealedError('the sealed NetID is malformed');
   const cred = { netid: p.netid, password: p.secret };
-  // Drop the parsed object's references too; strings themselves cannot be zeroed in JS.
-  p.secret = undefined;
   return {
     get netid() {
       return cred.netid;
@@ -125,3 +112,14 @@ export async function openPassword(
     },
   };
 }
+
+const REASON_TEXT: Record<SealedErrorReason, string> = {
+  bad_key: 'the worker key is not a 32-byte X25519 key',
+  bad_payload: 'the sealed password is empty or too long',
+  too_large: 'the sealed password is too large',
+  open_failed: 'the sealed password did not open with this key',
+  not_json: 'the sealed password is not JSON',
+  wrong_version: 'the sealed password has an unknown version',
+  owner_mismatch: 'the sealed password belongs to another user',
+  kind_mismatch: 'the sealed secret is not a Blackboard password',
+};
