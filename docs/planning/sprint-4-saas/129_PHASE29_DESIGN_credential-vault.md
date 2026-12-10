@@ -189,3 +189,18 @@ Supabase branch, never production (and the Nov 30 to Dec 13 code freeze holds re
 * Supabase Vault docs: <https://supabase.com/docs/guides/database/vault>
 * libsodium sealed boxes: <https://doc.libsodium.org/public-key_cryptography/sealed_boxes>
 * SU AUP quotes: `docs/planning/sprint-3-blackboard-mcp/research/109_RESEARCH_sprint3_access-routes.md` §Policy
+
+## Addendum, 2026-12-10 evening: round 2 (built after Stack's "continue working")
+
+* **On Phase 28's chain.** 250-253 now apply on the real local chain (Phase 28's `up.sh`, 230, 240-249, 260). 253
+  reads courses as Phase 28 v3 built them (text ids keyed per account), labelling a course `subject number`.
+* **A student's crawl, 254.** `bb_ingest_request()` (student) queues a sync; the `connect` worker claims only
+  non-operator syncs, registers the run first, crawls with `ingest/bb_crawler.js` in the student's own profile and
+  lets the scheduled transform fold it as that student. Register, context, outcome and close are owned by
+  `tenant_job` and act for the request's owner (contract v3 §4b). The crawl never reads the password: a session
+  that has lapsed fails the sync as `signin_needed`, and the student signs in again (their phone is needed anyway).
+* **First run.** `/signup` by invite where `NEXT_PUBLIC_SIGNUP_ENABLED=1` (240's trigger is the gate); Today sends a
+  new non-operator account to `/onboarding`; its last step runs the first sync.
+* **Container and keys.** `connect` service (profile `connect`, own network and volume, no port, three file
+  secrets). Keys: `scripts/ai-box-keygen.mjs --id bb-v1`, then `scripts/connect-key-sql.mjs` prints the
+  `bb_credential_keys` row.

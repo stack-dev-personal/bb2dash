@@ -51,6 +51,9 @@ reset role;
 insert into public.agent_requests (owner_id, kind, scope, state, params, note)
 values (public.app_owner(), 'sync', 'all', 'queued', '{"trigger":"just"}', 'operator sync (test)');
 insert into t select 'op', max(id)::text from public.agent_requests where owner_id = public.app_owner() and kind = 'sync';
+-- An old operator sync that carried a run id: invisible to f1's row security, still taken.
+insert into public.agent_requests (owner_id, kind, scope, state, params, note, run_id)
+values (public.app_owner(), 'sync', 'all', 'done', '{"trigger":"just"}', 'old operator sync (test)', 'aaaaaaaa-2900-4000-8000-0000000000ff');
 
 -- ---------------------------------------------------------------- the worker
 set local role connect_runner;
@@ -67,6 +70,10 @@ begin
   assert not exists (select 1 from public.connect_ingest_context((select v::bigint from t where k = 'op'), 'connect@test')),
     'no context for the operator''s request';
 
+  assert not public.connect_ingest_register(v_req, 'connect@test', 'aaaaaaaa-2900-4000-8000-0000000000ff'),
+    'a run id on another account''s request is refused';
+  begin perform private.connect_run_id_taken('aaaaaaaa-2900-4000-8000-0000000000ff', 0); assert false, 'runner called the helper';
+  exception when insufficient_privilege then null; end;
   assert public.connect_ingest_register(v_req, 'connect@test', 'aaaaaaaa-2900-4000-8000-000000000001'), 'registers';
   assert not public.connect_ingest_register(v_req, 'connect@test', 'aaaaaaaa-2900-4000-8000-000000000002'), 'only once';
   assert not public.connect_ingest_register((select v::bigint from t where k = 'op'), 'connect@test',

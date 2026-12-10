@@ -134,6 +134,16 @@ begin
      limit 1;
 end $$;
 
+-- Whether a run id is on any other request, across accounts. connect_ingest_register runs under row
+-- security (tenant_job), where another account's rows are invisible, so the check it needs (bb_raw_put,
+-- 244, takes a run's owner from the claimed request carrying that run id) is made here, as postgres.
+create or replace function private.connect_run_id_taken(p_run_id uuid, p_id bigint) returns boolean
+  language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.agent_requests a where a.run_id = p_run_id and a.id <> p_id)
+$$;
+revoke all on function private.connect_run_id_taken(uuid, bigint) from public, anon, authenticated, service_role;
+grant execute on function private.connect_run_id_taken(uuid, bigint) to tenant_job;
+
 create or replace function public.connect_ingest_register(p_id bigint, p_runner text, p_run_id uuid)
   returns boolean
   language plpgsql security definer set search_path = '' as $$
@@ -142,8 +152,8 @@ begin
   if p_id is null or p_run_id is null then
     return false;
   end if;
-  -- One run id, one request (across accounts: a run id names one owner's crawl).
-  if exists (select 1 from public.agent_requests a where a.run_id = p_run_id and a.id <> p_id) then
+  -- One run id, one request, across accounts (a run id names one owner's crawl).
+  if private.connect_run_id_taken(p_run_id, p_id) then
     return false;
   end if;
   -- Fires agent_requests_open_sync_run (135): the running sync_runs row opens as this account
