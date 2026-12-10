@@ -129,6 +129,9 @@ const CLUSTER_MAP: ClusterMap = [
   ['web/src/components/tracker/', 'screens-a'],
   ['web/src/components/inbox/', 'screens-a'],
   ['web/src/components/announcements/', 'screens-a'],
+  // Phase 31 (brief 127): the billing pages sit with the account-side screens.
+  ['web/src/app/(app)/billing/', 'screens-a'],
+  ['web/src/components/billing/', 'screens-a'],
   // screens-b (W-70): course tabs, the Stream timeline, Grades, Materials, Workspace.
   ['web/src/app/(app)/course/', 'screens-b'],
   ['web/src/app/(app)/grades/', 'screens-b'],

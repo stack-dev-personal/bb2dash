@@ -274,6 +274,10 @@ export function TopNav({ userEmail }: { userEmail: string | null }) {
                 </button>
               )}
               <ThemeMenu />
+              {/* Phase 31 (brief 127): the plan, usage and invoices. */}
+              <Link href="/billing" className={styles.ddRow} role="menuitem" onClick={() => user.close()}>
+                Plan and billing
+              </Link>
               <button type="button" className={styles.ddRow} role="menuitem" onClick={signOut}>
                 Sign out
               </button>

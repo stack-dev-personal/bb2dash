@@ -3101,3 +3101,23 @@ Remaining advisor items: ~~7 pre-existing mutable `search_path` functions (`set_
   (Phase 15); pinning a SQL function also stops Postgres inlining it, and the re-time after the pin put the hybrid
   search at a 36.9 ms median over five runs, against the 60 ms ceiling.
 * Never ship the service key to a browser; anon key is insert-only by design.
+
+## Phase 31 (sprint 4): billing stub, Stripe test mode, 2026-12-10: built and verified locally, **not on any Supabase project, not merged**
+
+Brief `docs/planning/sprint-4-saas/127_PHASE31_BRIEF_billing-stub.md` (intake 122 Q6 default (b), taken by Stack
+2026-12-10). Branch `claude/project-thread-botkv2`. Migrations 270-272 of block 270-279.
+
+* **Shipped on the branch:** plans (Free, Student $6, Plus $12, a comped Owner plan), Stripe-shaped customers,
+  subscriptions, invoices and checkout sessions per `owner_id`; one idempotent reducer `billing_apply_event` and one
+  read `billing_entitlements`; edge functions `billing` (checkout, portal, fake provider) and `billing-webhook`
+  (signature-checked, live-mode refused); a Stripe adapter that refuses any non-test key; `/billing`,
+  `/billing/plans`, a fake checkout and portal, a "Plan and billing" account-menu row, `<EntitlementGate>`;
+  `scripts/stripe-test-setup.mjs` for Stack's test account.
+* **Verified:** SQL suite on a local Postgres, 18 unit tests, a 13-step end-to-end run against the real reducer, a
+  browser walk of every page, web tests, lint, typecheck, build, token audit (brief 127 §5). The one red web test,
+  `PlannerWeek.series` "All events", fails the same on the base commit and is not this phase's.
+* **Not done:** nothing deployed (no Supabase branch exists; Phase 28 proves tenancy on a local container); no real
+  Stripe call (needs Stack's test keys); the course-limit trigger waits for Phase 28's `courses.owner_id` (draft in
+  brief 127 Appendix A).
+* **Next:** Stack looks at the screenshots and answers B-1 to B-4 if he wants other defaults; then, on the shared
+  Supabase branch, apply 270-272 and deploy the two functions with `BILLING_PROVIDER=fake`.
