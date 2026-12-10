@@ -63,19 +63,24 @@ Stack's instance keeps working exactly as it does now: with no row chosen, the o
   so merging this changes nothing about the running Workspace until the cut-over turns it on.
 * **D-9. Model tiers follow the plan.** The router's chosen tier (Haiku, Sonnet, Opus) is clamped to the
   highest tier the plan allows at or below it.
-* **D-10. One owner per call, read from the claimed row.** No runner function takes an owner argument
-  (tenancy contract v1, section 4); inserts name `owner_id` explicitly, so they need no `act_for` (contract
-  v2, 4a).
+* **D-10. One owner per call, read from the claimed row, and row security on top.** No runner function takes
+  an owner argument (tenancy contract v1, section 4). The three runner functions are owned by Phase 28's
+  `tenant_job` (no BYPASSRLS) and act for the request's or conversation's owner first (contract v3, 4b), so
+  row security scopes every read and write as well as the functions' own filters; they refuse when the
+  claim's owner is not the acting owner. The tables give `tenant_job` only what the functions need (a key's
+  status and use stamps, never an insert or delete of a key), narrower than the contract's example grant.
+  User-called functions stay postgres-owned and use `auth.uid()`.
 
 ## Verified
 
-* Migrations 260-264 apply cleanly on Phase 28's full local chain (001-245, `scripts/tenancy-localdb/up.sh`
-  from PR #150) and on the small stand-in (`db/tests/local/phase30_standin.sql`).
-* `db/tests/phase30_ai_providers.sql` passes on both: secrets (no ciphertext readable by any API role, one live
+* Migrations 260-264 apply cleanly on Phase 28's full local chain with its second half and the bridge off
+  (001-249 plus Phase 27's 230, `scripts/tenancy-localdb/up.sh` from PR #150 at 21b188f).
+* `db/tests/phase30_ai_providers.sql` passes there: secrets (no ciphertext readable by any API role, one live
   key per kind, revoke drops the ciphertext), modes (plan and allow-list gates), route (owner from the claimed
   request, byok hands over the sealed key and logs the use, refusals), usage (list-price costing, the cap,
   another user's month refused), and the settings view. A planted grant of the ciphertext column to
-  `authenticated` makes it fail.
+  `authenticated` makes it fail, and so does dropping the `tenant_job` policy on `user_secrets` (the byok
+  route then finds no key), which shows the runner functions really run under row security.
 * Workspace runner: typecheck clean, vitest 1,128 of 1,128 (22 new), a clean `npm ci` from the lockfile and
   `tsc` build load the new modules.
 * Edge function logic: `node --test supabase/functions/ai-key/handler_test.ts`, 5 of 5, with the real
@@ -83,9 +88,10 @@ Stack's instance keeps working exactly as it does now: with no row chosen, the o
 * Keygen: 4 of 4, including libsodium sealing to the generated public key and opening with the private one.
 * Web: typecheck clean; vitest 4,080 of 4,081, the one failure being `PlannerWeek.series` "All events", which
   fails on `main` too; the token audit passes with the new files in screens-b.
-* Phase 28's `db/tests/phase28_tenancy_isolation.sql` (their head a52ae1b) passes with 260-264 applied on top:
-  its generic checks (no other account's rows readable, writable or referenceable in any owned table, account
-  deletion cascades) cover this phase's tables too.
+* Phase 28's `db/tests/phase28_tenancy_isolation.sql` (their head 21b188f) passes with 260-264 applied on
+  top: its generic checks (no other account's rows readable, writable or referenceable in any owned table,
+  `tenant_job` acting for one account sees only that account's rows, account deletion cascades) cover this
+  phase's tables too.
 * `db/tests/phase15_101_search_path_pin.sql` guard (c): its expected list now names this phase's four
   user-callable definer functions on top of Phase 28's version; the list matches the local chain's catalog
   exactly. The whole unit was not run (it needs prod's `bb_files` rows).
@@ -97,8 +103,7 @@ Stack's instance keeps working exactly as it does now: with no row chosen, the o
 * The edge function has not run under Deno or been deployed (Deno could not be installed here).
 * The Docker image was not built: the sandbox blocks apt and npm inside `docker build`. The runner stage's
   steps (`npm ci`, `tsc`) were run on the host instead.
-* Against Phase 28's second half (246-249) and Phase 31's real `billing_entitlements()`; both tested with
-  stand-ins only.
+* Against Phase 31's real `billing_entitlements()`; tested with a stub only.
 * Coverage was not measured against the 80 % bar.
 
 ## Cut-over (Stack's word, after Phase 28's 240-249)

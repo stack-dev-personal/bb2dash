@@ -33,6 +33,10 @@ begin
   if to_regclass('public.ai_provider_settings') is null then
     raise exception '262: apply 261_ai_provider_settings first';
   end if;
+  if not exists (select 1 from pg_roles where rolname = 'tenant_job')
+     or to_regprocedure('private.acting_owner()') is null then
+    raise exception '262: role tenant_job / private.acting_owner() missing; apply Phase 28 (247) first';
+  end if;
 end $$;
 
 -- =============================================================================================
@@ -219,6 +223,19 @@ revoke all on function
   public.ai_usage_month(uuid, date)
 from public, anon, authenticated, service_role;
 grant execute on function public.ai_usage_month(uuid, date) to authenticated, service_role;
+
+-- Phase 28's job role (contract v3, 4b): the runner's functions (263) read prices and the acting owner's
+-- month, and add usage rows for that owner only.
+create policy ai_usage_events_tenant_job on public.ai_usage_events for all to tenant_job
+  using (owner_id = (select private.acting_owner())) with check (owner_id = (select private.acting_owner()));
+create policy ai_model_prices_tenant_job_read on public.ai_model_prices for select to tenant_job using (true);
+grant select on public.ai_model_prices to tenant_job;
+grant select, insert on public.ai_usage_events to tenant_job;
+grant execute on function
+  public.ai_price_micros(text, date, bigint, bigint, bigint, bigint),
+  public.ai_price_row(text, timestamptz),
+  public.ai_usage_month(uuid, date)
+to tenant_job;
 
 do $$
 begin

@@ -9,6 +9,12 @@
 -- functions, each of which checks the caller's claim and reads the owner FROM THE CLAIMED ROW, never from an
 -- argument (contract v1, section 4).
 --
+-- RUN AS tenant_job (Phase 28, contract v3 section 4b). The three are owned by tenant_job (no BYPASSRLS), and
+-- their first statement acts for the owner of the request or conversation named (private.act_for_*). Row
+-- security then scopes every read and write to that owner, on top of the functions' own owner filters, which
+-- stay. The claim check is a postgres-owned helper that reads the claim columns by id, and the functions
+-- refuse when the claim's owner is not the acting owner.
+--
 -- WHAT
 --   1. workspace_ai_claim_owner(runner, request, conversation)   internal: the claim check, returns the owner.
 --        A request: state 'claimed' and claimed_by = the runner. A background job (rolling summary or memory
@@ -43,6 +49,10 @@ begin
      or not exists (select 1 from information_schema.columns
                   where table_schema = 'public' and table_name = 'workspace_conversations' and column_name = 'owner_id') then
     raise exception '263: workspace_requests.owner_id / workspace_conversations.owner_id missing; apply Phase 28 (240-249) first';
+  end if;
+  if to_regprocedure('private.act_for_workspace_request(bigint)') is null
+     or to_regprocedure('private.act_for_conversation(uuid)') is null then
+    raise exception '263: private.act_for_workspace_request / act_for_conversation missing; apply Phase 28 (247) first';
   end if;
 end $$;
 
@@ -108,7 +118,16 @@ declare
   v_refusal   text;
   v_payload   jsonb := null;
 begin
+  -- Contract v3, 4b: act for the named row's owner first; row security scopes everything after this.
+  if p_request_id is not null then
+    perform private.act_for_workspace_request(p_request_id);
+  else
+    perform private.act_for_conversation(p_conversation_id);
+  end if;
   v_owner := public.workspace_ai_claim_owner(p_runner, p_request_id, p_conversation_id);
+  if v_owner is distinct from (select private.acting_owner()) then
+    raise exception 'workspace_ai: the claimed row''s owner is not the acting owner' using errcode = '42501';
+  end if;
   v_mode := public.ai_effective_mode(v_owner);
   select e.ai_modes, e.cap_usd_micros, e.model_tiers into v_modes, v_cap, v_tiers
     from public.ai_entitlement(v_owner) e;
@@ -196,7 +215,16 @@ declare
   v_cost      bigint;
   v_id        bigint;
 begin
+  -- Contract v3, 4b: act for the named row's owner first; row security scopes everything after this.
+  if p_request_id is not null then
+    perform private.act_for_workspace_request(p_request_id);
+  else
+    perform private.act_for_conversation(p_conversation_id);
+  end if;
   v_owner := public.workspace_ai_claim_owner(p_runner, p_request_id, p_conversation_id);
+  if v_owner is distinct from (select private.acting_owner()) then
+    raise exception 'workspace_ai: the claimed row''s owner is not the acting owner' using errcode = '42501';
+  end if;
   if jsonb_typeof(p_event) is distinct from 'object' then
     raise exception 'workspace_ai_usage_put: the event is not an object' using errcode = '22023';
   end if;
@@ -270,7 +298,16 @@ declare
   v_owner uuid;
   v_n     integer;
 begin
+  -- Contract v3, 4b: act for the named row's owner first; row security scopes everything after this.
+  if p_request_id is not null then
+    perform private.act_for_workspace_request(p_request_id);
+  else
+    perform private.act_for_conversation(p_conversation_id);
+  end if;
   v_owner := public.workspace_ai_claim_owner(p_runner, p_request_id, p_conversation_id);
+  if v_owner is distinct from (select private.acting_owner()) then
+    raise exception 'workspace_ai: the claimed row''s owner is not the acting owner' using errcode = '42501';
+  end if;
   update public.user_secrets s
      set status = 'invalid', updated_at = now()
    where s.id = p_secret_id and s.owner_id = v_owner and s.kind = 'anthropic_api_key' and s.status <> 'revoked';
@@ -297,6 +334,15 @@ grant execute on function
   public.workspace_ai_key_rejected(text, bigint, uuid, uuid)
 to workspace_runner;
 
+-- The three run as tenant_job (contract v3, 4b). It calls the claim check; the claim check stays postgres's.
+-- A new owner needs CREATE on the schema for the moment of the change (Phase 28's 247 and 248 do the same).
+grant execute on function public.workspace_ai_claim_owner(text, bigint, uuid) to tenant_job;
+grant create on schema public to tenant_job;
+alter function public.workspace_ai_route(text, bigint, uuid) owner to tenant_job;
+alter function public.workspace_ai_usage_put(text, bigint, uuid, jsonb) owner to tenant_job;
+alter function public.workspace_ai_key_rejected(text, bigint, uuid, uuid) owner to tenant_job;
+revoke create on schema public from tenant_job;
+
 do $$
 declare
   v_bad text;
@@ -315,5 +361,16 @@ begin
      or has_function_privilege('authenticated', 'public.workspace_ai_route(text, bigint, uuid)', 'execute')
      or has_function_privilege('service_role', 'public.workspace_ai_route(text, bigint, uuid)', 'execute') then
     raise exception 'FAIL 263: a runner function is executable by the wrong role';
+  end if;
+  -- The three run under row security: owned by tenant_job, which cannot bypass it.
+  if exists (select 1 from pg_proc p join pg_roles r on r.oid = p.proowner
+              where p.oid in ('public.workspace_ai_route(text, bigint, uuid)'::regprocedure,
+                              'public.workspace_ai_usage_put(text, bigint, uuid, jsonb)'::regprocedure,
+                              'public.workspace_ai_key_rejected(text, bigint, uuid, uuid)'::regprocedure)
+                and (r.rolname <> 'tenant_job' or r.rolbypassrls or r.rolsuper)) then
+    raise exception 'FAIL 263: a runner AI function is not owned by tenant_job, or tenant_job bypasses row security';
+  end if;
+  if has_schema_privilege('tenant_job', 'public', 'create') then
+    raise exception 'FAIL 263: tenant_job kept CREATE on schema public';
   end if;
 end $$;

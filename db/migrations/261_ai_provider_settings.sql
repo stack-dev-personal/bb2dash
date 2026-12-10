@@ -33,6 +33,10 @@ begin
   if to_regprocedure('public.app_owner()') is null then
     raise exception '261: public.app_owner() does not exist (Phase 28 keeps it defined through every 2xx file)';
   end if;
+  if not exists (select 1 from pg_roles where rolname = 'tenant_job')
+     or to_regprocedure('private.acting_owner()') is null then
+    raise exception '261: role tenant_job / private.acting_owner() missing; apply Phase 28 (247) first';
+  end if;
 end $$;
 
 -- =============================================================================================
@@ -205,6 +209,15 @@ revoke all on function
   public.ai_settings_set_mode(text)
 from public, anon, authenticated, service_role;
 grant execute on function public.ai_settings_set_mode(text) to authenticated;
+
+-- Phase 28's job role (contract v3, 4b): the runner's functions (263) read the acting owner's mode and
+-- whether that owner is on the allow-list; nothing else, and they write neither.
+create policy ai_operator_cli_owners_tenant_job on public.ai_operator_cli_owners for select to tenant_job
+  using (owner_id = (select private.acting_owner()));
+create policy ai_provider_settings_tenant_job on public.ai_provider_settings for select to tenant_job
+  using (owner_id = (select private.acting_owner()));
+grant select on public.ai_operator_cli_owners, public.ai_provider_settings to tenant_job;
+grant execute on function public.ai_entitlement(uuid), public.ai_effective_mode(uuid) to tenant_job;
 
 do $$
 begin

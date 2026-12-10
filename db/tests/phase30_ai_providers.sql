@@ -17,7 +17,7 @@
 --      subscription_cli offered to the operator alone, nothing for anon.
 --
 -- RUN IT: psql -U supabase_admin -v ON_ERROR_STOP=1 -f db/tests/phase30_ai_providers.sql (a superuser, so it may SET ROLE
--- workspace_runner), on Phase 28's local chain (scripts/tenancy-localdb) or on db/tests/local/phase30_standin.sql. Nothing is committed:
+-- workspace_runner), on Phase 28's local chain (scripts/tenancy-localdb, with Phase 27's 230; EXTRA = 260-264). Nothing is committed:
 -- one transaction, rolled back at the end. Each identity switch sets both request.jwt.claims and the older
 -- request.jwt.claim.sub, so auth.uid() reads the same user under the image's old definition and the new.
 -- Fixture users are inserted inside it when absent.
@@ -199,6 +199,9 @@ with x as (insert into public.workspace_requests (owner_id, conversation_id, use
 insert into public.workspace_conversation_state (conversation_id, owner_id, job_claimed_by, job_claimed_at)
   values ('00000000-0000-4000-8000-00000000cc01', '00000000-0000-4000-8000-0000000000c1', 'rolling:workspace@test-1', now());
 
+-- The runner logs in with no JWT: no auth.uid(), so the acting owner is the one its functions act for.
+select set_config('request.jwt.claims', '', true);
+select set_config('request.jwt.claim.sub', '', true);
 set local role workspace_runner;
 do $$
 declare
@@ -257,6 +260,9 @@ end $$;
 -- =============================================================================================
 -- 4. Usage, the cap, the rejected key
 -- =============================================================================================
+-- The runner logs in with no JWT: no auth.uid(), so the acting owner is the one its functions act for.
+select set_config('request.jwt.claims', '', true);
+select set_config('request.jwt.claim.sub', '', true);
 set local role workspace_runner;
 do $$
 declare

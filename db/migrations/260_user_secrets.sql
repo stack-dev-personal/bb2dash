@@ -46,6 +46,10 @@ begin
      or not exists (select 1 from pg_roles where rolname = 'service_role') then
     raise exception '260: the roles authenticated and service_role must exist';
   end if;
+  if not exists (select 1 from pg_roles where rolname = 'tenant_job')
+     or to_regprocedure('private.acting_owner()') is null then
+    raise exception '260: role tenant_job / private.acting_owner() missing; apply Phase 28 (247) first';
+  end if;
 end $$;
 
 -- =============================================================================================
@@ -272,6 +276,18 @@ grant execute on function public.user_secret_store(uuid, text, text, bytea, text
 grant execute on function public.user_secret_mark(uuid, uuid, text) to service_role;
 grant execute on function public.user_secret_expire(uuid, uuid) to service_role;
 grant execute on function public.user_secret_revoke(text) to authenticated;
+
+-- Phase 28's job role (tenancy contract v3, 4b): the runner's functions (263) are owned by tenant_job and act
+-- for the claimed row's owner first, so row security, not only their own filters, scopes what they read. It
+-- reads a key (ciphertext included: it hands the sealed box to the runner), logs its use, and may change only
+-- the status and use stamps; it never inserts or deletes a key.
+create policy user_secrets_tenant_job on public.user_secrets for all to tenant_job
+  using (owner_id = (select private.acting_owner())) with check (owner_id = (select private.acting_owner()));
+create policy user_secret_uses_tenant_job on public.user_secret_uses for all to tenant_job
+  using (owner_id = (select private.acting_owner())) with check (owner_id = (select private.acting_owner()));
+grant select on public.user_secrets to tenant_job;
+grant update (status, updated_at, last_used_at) on public.user_secrets to tenant_job;
+grant select, insert on public.user_secret_uses to tenant_job;
 
 -- =============================================================================================
 -- 7. Guard
