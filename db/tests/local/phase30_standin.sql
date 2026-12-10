@@ -28,21 +28,31 @@ end $$;
 
 create table if not exists public.workspace_conversations (
   id uuid primary key default gen_random_uuid(),
-  owner_id uuid not null default auth.uid() references auth.users (id) on delete cascade
+  owner_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  title text not null default 'New conversation'
+);
+create table if not exists public.workspace_messages (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null references auth.users (id) on delete cascade,
+  conversation_id uuid not null references public.workspace_conversations (id) on delete cascade,
+  role text not null,
+  content text not null default ''
 );
 create table if not exists public.workspace_requests (
   id bigint generated always as identity primary key,
   owner_id uuid not null references auth.users (id) on delete cascade,
   conversation_id uuid not null references public.workspace_conversations (id) on delete cascade,
+  user_message_id uuid not null references public.workspace_messages (id) on delete cascade,
   state text not null default 'queued',
   claimed_by text
 );
 create table if not exists public.workspace_conversation_state (
   conversation_id uuid primary key references public.workspace_conversations (id) on delete cascade,
+  owner_id uuid references auth.users (id) on delete cascade,
   job_claimed_by text,
   job_claimed_at timestamptz
 );
-revoke all on public.workspace_conversations, public.workspace_requests, public.workspace_conversation_state
+revoke all on public.workspace_conversations, public.workspace_messages, public.workspace_requests, public.workspace_conversation_state
   from public, anon, authenticated, service_role, workspace_runner;
 
 -- The bare image ships the pre-2022 auth.uid() (request.jwt.claim.sub only). Supabase's auth service

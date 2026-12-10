@@ -14,8 +14,8 @@
 //
 // Those two go to the `ai-key` edge function's secrets (`supabase secrets set ...`). The private half
 // never reaches stdout, a log or the repo: it exists only in the --out file, which the `workspace`
-// container mounts as /run/secrets/workspace_ai_box_keys. The same tool makes Phase 29's sync-worker
-// pair under a 'bb-v<n>' id; each worker's file holds only its own ids.
+// container mounts as /run/secrets/workspace_ai_box_keys. The same tool makes Phase 29's sign-in worker
+// (container `connect`) pair under a 'bb-v<n>' id; each worker's file holds only its own ids.
 //
 // WHY NODE'S CRYPTO AND NOT LIBSODIUM. crypto_box_seal (libsodium) uses plain X25519 keys: 32 raw
 // bytes each. Node's generateKeyPairSync('x25519') exported as JWK gives exactly those bytes ('x' is

@@ -16,15 +16,29 @@
 --   5. ai_settings_view (264): the caller's own facts, the key's hint and status without its ciphertext,
 --      subscription_cli offered to the operator alone, nothing for anon.
 --
--- RUN IT: psql -v ON_ERROR_STOP=1 -f db/tests/phase30_ai_providers.sql (as postgres). Nothing is committed:
--- one transaction, rolled back at the end. Fixture users are inserted inside it when absent.
+-- RUN IT: psql -U supabase_admin -v ON_ERROR_STOP=1 -f db/tests/phase30_ai_providers.sql (a superuser, so it may SET ROLE
+-- workspace_runner), on Phase 28's local chain (scripts/tenancy-localdb) or on db/tests/local/phase30_standin.sql. Nothing is committed:
+-- one transaction, rolled back at the end. Each identity switch sets both request.jwt.claims and the older
+-- request.jwt.claim.sub, so auth.uid() reads the same user under the image's old definition and the new.
+-- Fixture users are inserted inside it when absent.
 
 begin;
 
-insert into auth.users (id, email, aud, role)
-values ('00000000-0000-4000-8000-0000000000a1', 'operator@test.invalid', 'authenticated', 'authenticated'),
-       ('00000000-0000-4000-8000-0000000000b1', 'student-b@test.invalid', 'authenticated', 'authenticated'),
-       ('00000000-0000-4000-8000-0000000000c1', 'student-c@test.invalid', 'authenticated', 'authenticated')
+-- On Phase 28's chain (240+) the sign-up gate refuses new accounts while the single-tenant bridge is on,
+-- and wants an @syr.edu email with an invite code once it is off (contract v2, 4a); on the stand-in there is
+-- no gate. Both are handled here, inside the rolled-back transaction.
+do $$ begin
+  if to_regclass('public.tenancy_settings') is not null then
+    execute 'update public.tenancy_settings set single_tenant_bridge = false';
+  end if;
+  if to_regclass('public.invite_codes') is not null then
+    execute $q$insert into public.invite_codes (code, max_uses) values ('PHASE30TEST', 3)$q$;
+  end if;
+end $$;
+insert into auth.users (id, email, aud, role, raw_user_meta_data)
+values ('00000000-0000-4000-8000-0000000000a1', 'operator30@syr.edu', 'authenticated', 'authenticated', '{"invite_code":"PHASE30TEST"}'),
+       ('00000000-0000-4000-8000-0000000000b1', 'student-b30@syr.edu', 'authenticated', 'authenticated', '{"invite_code":"PHASE30TEST"}'),
+       ('00000000-0000-4000-8000-0000000000c1', 'student-c30@syr.edu', 'authenticated', 'authenticated', '{"invite_code":"PHASE30TEST"}')
 on conflict (id) do nothing;
 
 create temp table _t (k text primary key, v text) on commit drop;
@@ -46,6 +60,7 @@ grant select on _fx to service_role;
 -- =============================================================================================
 set local role service_role;
 select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+select set_config('request.jwt.claim.sub', '', true);
 insert into _t select 'b_key_1', public.user_secret_store('00000000-0000-4000-8000-0000000000b1', 'anthropic_api_key', 'ai-v1',
   (select ct from _fx where owner = '00000000-0000-4000-8000-0000000000b1'), 'a1B2', 'unverified')::text;
 insert into _t select 'b_key_2', public.user_secret_store('00000000-0000-4000-8000-0000000000b1', 'anthropic_api_key', 'ai-v1',
@@ -80,6 +95,7 @@ end $$;
 -- B, signed in.
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000b1","role":"authenticated"}', true);
+select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-0000000000b1', true);
 do $$ begin
   if (select count(*) from public.user_secrets) <> 2 then  -- B's revoked + B's live, never C's
     raise exception 'FAIL 1e: B sees % secret rows', (select count(*) from public.user_secrets);
@@ -122,16 +138,19 @@ reset role;
 
 set local role service_role;
 select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+select set_config('request.jwt.claim.sub', '', true);
 select public.user_secret_mark((select v::uuid from _t where k = 'b_key_2'), '00000000-0000-4000-8000-0000000000b1', 'valid');
 reset role;
 
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000b1","role":"authenticated"}', true);
+select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-0000000000b1', true);
 select public.ai_settings_set_mode('byok');
 reset role;
 
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000a1","role":"authenticated"}', true);
+select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-0000000000a1', true);
 select public.ai_settings_set_mode('subscription_cli');
 reset role;
 
@@ -161,18 +180,24 @@ end $$;
 -- =============================================================================================
 -- 3. Route
 -- =============================================================================================
-insert into public.workspace_conversations (id, owner_id) values
-  ('00000000-0000-4000-8000-00000000cb01', '00000000-0000-4000-8000-0000000000b1'),
-  ('00000000-0000-4000-8000-00000000cc01', '00000000-0000-4000-8000-0000000000c1'),
-  ('00000000-0000-4000-8000-00000000ca01', '00000000-0000-4000-8000-0000000000a1');
-with x as (insert into public.workspace_requests (owner_id, conversation_id, state, claimed_by)
-  values ('00000000-0000-4000-8000-0000000000b1', '00000000-0000-4000-8000-00000000cb01', 'claimed', 'workspace@test-1') returning id) insert into _t select 'req_b', id::text from x;
-with x as (insert into public.workspace_requests (owner_id, conversation_id, state, claimed_by)
-  values ('00000000-0000-4000-8000-0000000000c1', '00000000-0000-4000-8000-00000000cc01', 'claimed', 'workspace@test-1') returning id) insert into _t select 'req_c', id::text from x;
-with x as (insert into public.workspace_requests (owner_id, conversation_id, state, claimed_by)
-  values ('00000000-0000-4000-8000-0000000000a1', '00000000-0000-4000-8000-00000000ca01', 'claimed', 'workspace@test-1') returning id) insert into _t select 'req_a', id::text from x;
-insert into public.workspace_conversation_state (conversation_id, job_claimed_by, job_claimed_at)
-  values ('00000000-0000-4000-8000-00000000cc01', 'rolling:workspace@test-1', now());
+-- The shape Phase 28's chain has (title, a user message per request, composite keys); the stand-in
+-- mirrors it. Columns not named here have defaults on both.
+insert into public.workspace_conversations (id, owner_id, title) values
+  ('00000000-0000-4000-8000-00000000cb01', '00000000-0000-4000-8000-0000000000b1', 'phase30 B'),
+  ('00000000-0000-4000-8000-00000000cc01', '00000000-0000-4000-8000-0000000000c1', 'phase30 C'),
+  ('00000000-0000-4000-8000-00000000ca01', '00000000-0000-4000-8000-0000000000a1', 'phase30 A');
+insert into public.workspace_messages (id, owner_id, conversation_id, role, content) values
+  ('00000000-0000-4000-8000-00000000eb01', '00000000-0000-4000-8000-0000000000b1', '00000000-0000-4000-8000-00000000cb01', 'user', 'q'),
+  ('00000000-0000-4000-8000-00000000ec01', '00000000-0000-4000-8000-0000000000c1', '00000000-0000-4000-8000-00000000cc01', 'user', 'q'),
+  ('00000000-0000-4000-8000-00000000ea01', '00000000-0000-4000-8000-0000000000a1', '00000000-0000-4000-8000-00000000ca01', 'user', 'q');
+with x as (insert into public.workspace_requests (owner_id, conversation_id, user_message_id, state, claimed_by)
+  values ('00000000-0000-4000-8000-0000000000b1', '00000000-0000-4000-8000-00000000cb01', '00000000-0000-4000-8000-00000000eb01', 'claimed', 'workspace@test-1') returning id) insert into _t select 'req_b', id::text from x;
+with x as (insert into public.workspace_requests (owner_id, conversation_id, user_message_id, state, claimed_by)
+  values ('00000000-0000-4000-8000-0000000000c1', '00000000-0000-4000-8000-00000000cc01', '00000000-0000-4000-8000-00000000ec01', 'claimed', 'workspace@test-1') returning id) insert into _t select 'req_c', id::text from x;
+with x as (insert into public.workspace_requests (owner_id, conversation_id, user_message_id, state, claimed_by)
+  values ('00000000-0000-4000-8000-0000000000a1', '00000000-0000-4000-8000-00000000ca01', '00000000-0000-4000-8000-00000000ea01', 'claimed', 'workspace@test-1') returning id) insert into _t select 'req_a', id::text from x;
+insert into public.workspace_conversation_state (conversation_id, owner_id, job_claimed_by, job_claimed_at)
+  values ('00000000-0000-4000-8000-00000000cc01', '00000000-0000-4000-8000-0000000000c1', 'rolling:workspace@test-1', now());
 
 set local role workspace_runner;
 do $$
@@ -291,6 +316,7 @@ end $$;
 
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000b1","role":"authenticated"}', true);
+select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-0000000000b1', true);
 do $$
 declare
   u record;
@@ -316,6 +342,7 @@ reset role;
 
 set local role service_role;
 select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+select set_config('request.jwt.claim.sub', '', true);
 do $$ begin
   if (select app_key_cost_usd_micros from public.ai_usage_month('00000000-0000-4000-8000-0000000000c1')) <> 1000 then
     raise exception 'FAIL 4m: service_role cannot read C''s month';
@@ -333,6 +360,7 @@ end $$;
 -- 5. The settings page's one read (264): own facts only, no ciphertext
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000b1","role":"authenticated"}', true);
+select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-0000000000b1', true);
 do $$
 declare
   v jsonb := public.ai_settings_view();
@@ -351,6 +379,7 @@ reset role;
 
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000c1","role":"authenticated"}', true);
+select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-0000000000c1', true);
 do $$
 declare
   v jsonb := public.ai_settings_view();
@@ -365,6 +394,7 @@ reset role;
 
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000a1","role":"authenticated"}', true);
+select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-0000000000a1', true);
 do $$ begin
   if not (public.ai_settings_view() -> 'modes') ? 'subscription_cli' then
     raise exception 'FAIL 5d: the operator is not offered subscription_cli';
@@ -374,6 +404,7 @@ reset role;
 
 set local role anon;
 select set_config('request.jwt.claims', '{"role":"anon"}', true);
+select set_config('request.jwt.claim.sub', '', true);
 do $$ begin
   begin
     perform public.ai_settings_view();

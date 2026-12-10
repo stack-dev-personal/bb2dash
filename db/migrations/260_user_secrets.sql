@@ -9,7 +9,7 @@
 -- THE SCHEME ('x25519-sealed'). Each secret is sealed with libsodium's crypto_box_seal (X25519 +
 -- XSalsa20-Poly1305, an anonymous sealed box) to the PUBLIC key of the one worker that needs it:
 --   key_id 'ai-v<n>'  the Workspace runner (container `workspace`), for anthropic_api_key;
---   key_id 'bb-v<n>'  the sync worker (container `sync`), for blackboard_password.
+--   key_id 'bb-v<n>'  the Blackboard sign-in worker (container `connect`, Phase 29), for blackboard_password.
 -- The matching private keys live only as file secrets in those containers. The database, the edge
 -- functions, Vercel and the browser hold public keys at most, so nothing but the one worker can open a
 -- secret, and the AI runner can never open a Blackboard password (nor the sync an API key). Supabase Vault
@@ -99,7 +99,7 @@ comment on table public.user_secrets is
   'metadata and drops its ciphertext. The owner reads every column but ciphertext; nobody writes but '
   'user_secret_store / user_secret_mark / user_secret_revoke.';
 comment on column public.user_secrets.key_id is
-  'The recipient key: ai-v<n> (the Workspace runner) or bb-v<n> (the sync worker). A new version is a new '
+  'The recipient key: ai-v<n> (the Workspace runner) or bb-v<n> (the Blackboard sign-in worker, container connect). A new version is a new '
   'key pair; rows sealed to an old one stay readable while that worker still holds the old private key.';
 comment on column public.user_secrets.hint is
   'At most the last four characters, for the settings page ("...a1B2"). Null for a password.';
