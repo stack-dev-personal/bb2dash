@@ -538,7 +538,11 @@ begin
             order by 1 loop
     v := pg_temp.t28_val('tenant_job', null,
            format('select count(*) from public.%I where owner_id is distinct from %L', r.relname, b));
-    if v <> '0' then v_fail := v_fail || format('12a %s shows %s rows not B''s', r.relname, v); end if;
+    -- no grant at all (42501) fails closed: a table no job function reads (e.g. Phase 31's billing
+    -- writes, postgres-owned definer functions called by service_role only)
+    if v <> '0' and v not like 'ERR 42501%' then
+      v_fail := v_fail || format('12a %s shows %s rows not B''s', r.relname, v);
+    end if;
   end loop;
   if pg_temp.t28_val('tenant_job', null, 'select count(*) from public.courses') <> '1' then
     v_fail := v_fail || '12a tenant_job acting for B does not see B''s one course'::text;
