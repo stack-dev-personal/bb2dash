@@ -44,7 +44,7 @@ Live in prod (Supabase `bb2dash`, ref `goultdzqcavefcgnifdy`):
 | Due-date override (221, 2026-10-26) | `assignment_progress.due_override` (timestamptz, app-owned, no sync writes it) wins over Blackboard's date in `v_work_items` (new columns `bb_due_at`, `due_overridden`) and `v_calendar_push_items`; a statement trigger marks the Google calendar dirty when it changes. Set from the assignment details ("Your plan" → Due date + optional Due time; clearing the date resets it; Planned start/finish removed from the form on his review); the detail page and the planner popover read "your date (Blackboard: …)". One row set by hand at Stack's request: ECN.304/quiz-5 = 2026-10-22 15:30 New York |
 | Auth | one user (`emstacho@syr.edu`, uid `fd0b7c9d…`) created; **RLS owner-scoped** (migration 020, W-9 done) — every authenticated policy is `auth.uid() = public.app_owner()`, owner resolved by email; signups disabled 2026-09-10 per Stack (a dashboard setting SQL cannot read; 1 auth user on 2026-09-24) |
 
-## Sprint 4, Phase 27: new-semester onboarding, 2026-12-10: built on `claude/project-thread-u8p1ai`, draft PR #148, NOT merged, 230 NOT applied
+## Sprint 4, Phase 27: new-semester onboarding, 2026-12-10: built on `claude/project-thread-u8p1ai`, draft PR #148, NOT merged; 230 APPLIED to prod byte-identical on Stack's word
 
 Sprint 4 (intake `docs/planning/sprint-4-saas/122_SPRINT4_INTAKE.md`) turns bb2dash toward a multi-user product. Stack
 answered the intake with "go with recommended defaults" (2026-12-10), with two changes: other students' Blackboard
@@ -58,7 +58,9 @@ PRs and migration blocks (240, 250, 260, 270); this section is Phase 27 only.
   `withdraw_expected_course`, `activate_term` (SECURITY INVOKER); `bind_expected_courses` run by `run_transform` before
   `stage_courses` (stage `bind_courses`); `sync_crawl_scope()` for `sync_runner` (nineteen functions now; three
   db/tests lists updated). **Dry-run on prod in one rolled-back transaction with its unit
-  (`db/tests/phase27_230_term_lifecycle.sql`): PASS. Not applied.**
+  (`db/tests/phase27_230_term_lifecycle.sql`): PASS. Applied 2026-12-10 18:3xZ on Stack's word ("Apply 230 and
+  rebuild sync"); the stored statements' md5 equals the repo file's (`7e0627af...`), FALL26 reads active, and
+  `sync_crawl_scope()` returns Fall 2026, 2026-08-01 to 2027-01-15.**
 * **Crawler and container sync**: `runAll({ termNames })`; the sync reads `sync_crawl_scope()` each pass, and the
   `TERM_NAME = 'Fall 2026'` constant is gone. The container takes it at its next rebuild, after 230 is on prod (the
   rebuilt runner calls a function only 230 creates: rebuild after applying, never before).
@@ -70,9 +72,10 @@ PRs and migration blocks (240, 250, 260, 270); this section is Phase 27 only.
   `PlannerWeek.series` "All events" and `status-vocabulary`, fail on `main` at `2418eaf` too); token audit green.
 * **Not verified**: a real Spring 2027 shell binding (none exists yet); the MySlice paste against Stack's own schedule
   (the parser follows PeopleSoft's list view and reports any line it cannot read); the full SQL suite as
-  `db_test_runner` (no credential in the cloud session); the screen on the preview with 230 applied.
-* **Next**: Stack's look at the preview, his word to apply 230 to prod, then the `sync` rebuild, then his Spring
-  2027 schedule entered on the screen.
+  `db_test_runner` (no credential in the cloud session); Stack's own look at the screen on the preview.
+* **Next**: Stack rebuilds `sync` alone from this branch (`docker compose up -d --build sync` in bb2dash-stack, never
+  while a sync is open; until then the old image keeps crawling Fall 2026 only, which is still correct), his look at
+  the preview, his Spring 2027 schedule entered on the screen, then his merge word.
 
 ## Desktop updates failing since 2026-10-14: fixed, MERGED as #143 (`987abac`), live 2026-11-11 (build `c23e3c9`)
 
