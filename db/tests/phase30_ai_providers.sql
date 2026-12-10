@@ -162,7 +162,10 @@ do $$ begin
   end if;
 end $$;
 
--- A stub of Phase 31's function: C's plan allows app_key with a 1,000 micro-dollar (US$ 0.001) cap.
+-- A stub of Phase 31's function: C's plan allows app_key with a 1,000 micro-dollar (US$ 0.001) cap. Where
+-- Phase 31's real one is applied it is dropped first, inside this rolled-back transaction
+-- (phase30_31_billing.sql tests against the real one).
+drop function if exists public.billing_entitlements(uuid);
 create function public.billing_entitlements(p_user uuid)
   returns table (plan_id text, ai_modes text[], ai_monthly_cap_usd_micros bigint, allowed_model_tiers text[],
                  max_courses integer, status text)
@@ -212,7 +215,9 @@ begin
   if r ->> 'mode' <> 'byok' or r ->> 'refusal' is not null or r -> 'secret' ->> 'key_id' <> 'ai-v1'
      or r -> 'secret' ->> 'id' <> (select v from _t where k = 'b_key_2')
      or decode(r -> 'secret' ->> 'ciphertext', 'base64') <> decode(repeat('ab', 120), 'hex')
-     or r ->> 'owner_id' <> '00000000-0000-4000-8000-0000000000b1' then
+     or r ->> 'owner_id' <> '00000000-0000-4000-8000-0000000000b1'
+     -- B pays: every tier, though B's plan (the stub) names Haiku and Sonnet for the app's key.
+     or r -> 'model_tiers' <> '["haiku", "sonnet", "opus"]'::jsonb then
     raise exception 'FAIL 3a: B''s route is %', r;
   end if;
   -- Another runner does not hold it.

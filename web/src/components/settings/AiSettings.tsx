@@ -113,10 +113,11 @@ export function AiSettingsView(props: AiSettingsViewProps) {
               <dd>
                 {formatUsd(s.usage.appKeyCostMicros)} of {capLine(s.capMicros).toLowerCase()}
               </dd>
+              {/* The plan's tiers bound the app's key only; your own key reaches every model. */}
+              <dt>Models included AI covers</dt>
+              <dd>{s.modelTiers.length ? s.modelTiers.map((t) => TIER_LABEL[t]).join(', ') : 'none'}</dd>
             </>
           )}
-          <dt>Models your plan allows</dt>
-          <dd>{s.modelTiers.length ? s.modelTiers.map((t) => TIER_LABEL[t]).join(', ') : 'none'}</dd>
         </dl>
         {share !== null && (
           <meter

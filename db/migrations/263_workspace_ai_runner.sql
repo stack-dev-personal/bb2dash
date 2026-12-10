@@ -140,6 +140,9 @@ begin
   elsif not (v_mode = any (coalesce(v_modes, array[]::text[]))) then
     -- The plan no longer allows the stored mode (a downgrade).
     v_refusal := 'provider_not_configured';
+  elsif v_mode = 'app_key' and cardinality(coalesce(v_tiers, array[]::text[])) = 0 then
+    -- A plan that pays for no model tier pays for nothing.
+    v_refusal := 'provider_not_configured';
   elsif v_mode = 'app_key' then
     select coalesce(sum(e.cost_usd_micros), 0) into v_spent
       from public.ai_usage_events e
@@ -152,6 +155,9 @@ begin
       end if;
     end if;
   elsif v_mode = 'byok' then
+    -- The owner pays: every tier, whatever the plan's tiers (those are what the app's key may spend on;
+    -- Phase 31's Free plan lists none, Student two).
+    v_tiers := array['haiku', 'sonnet', 'opus'];
     select s.id, s.key_id, s.ciphertext, s.status into v_secret
       from public.user_secrets s
      where s.owner_id = v_owner and s.kind = 'anthropic_api_key' and s.status in ('valid', 'unverified')

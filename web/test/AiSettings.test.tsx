@@ -93,6 +93,12 @@ describe('AiSettingsView', () => {
     expect(screen.getByText('Haiku, Sonnet')).toBeInTheDocument();
   });
 
+  it('names model tiers only beside included AI: a plan without it says nothing that would limit your own key', () => {
+    renderView({ settings: { ...settings, modes: ['byok'], mode: 'byok', modelTiers: [], capMicros: 0 } });
+    expect(screen.queryByText('Models included AI covers')).not.toBeInTheDocument();
+    expect(screen.queryByText('none')).not.toBeInTheDocument();
+  });
+
   it('offers the operator subscription only when the view lists it', () => {
     renderView({ settings: { ...settings, modes: ['byok', 'app_key', 'subscription_cli'], mode: 'subscription_cli' } });
     expect(screen.getByRole('radio', { name: /Operator's Claude subscription/ })).toBeChecked();
