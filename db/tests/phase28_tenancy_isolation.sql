@@ -23,7 +23,10 @@
 --      reachable by anon/authenticated are exactly the reviewed list
 --  11  per-account keys (246): B may use A's course id, Blackboard shell id and upload hash; a new
 --      account gets its default rows (settings, Workspace profile, effort weights, routines)
---  12  deleting account A deletes every row A owns and nothing of B's
+--  12  background jobs (247): tenant_job, acting for B, reads and writes only B's rows; the act_for
+--      helpers take the owner from the job row and clear it for an unknown id; the sync runner
+--      (the operator's) never claims B's sync nor lists B's files; the tick runs once per account
+--  13  deleting account A deletes every row A owns and nothing of B's
 
 begin;
 
@@ -471,7 +474,82 @@ begin
 end $$;
 
 -- ------------------------------------------------------------------------------------------
--- 12. deleting A deletes everything A owns and nothing else
+-- 12. background jobs run under row security for the account they act for (247)
+-- ------------------------------------------------------------------------------------------
+do $$
+declare
+  a uuid := 'a28a0000-0000-4000-8000-00000000000a';
+  b uuid := 'a28a0000-0000-4000-8000-00000000000b';
+  r record; v text; v_fail text[] := '{}'; v_req bigint; v_file bigint; v_wreq bigint; v_conv uuid;
+begin
+  -- 12a. as tenant_job acting for B: no owned table shows a row that is not B's
+  perform set_config('bb2dash.acting_owner', b::text, true);
+  for r in select c.relname from pg_class c
+            where c.relnamespace = 'public'::regnamespace and c.relkind = 'r'
+              and exists (select 1 from pg_attribute x where x.attrelid = c.oid and x.attname = 'owner_id')
+            order by 1 loop
+    v := pg_temp.t28_val('tenant_job', null,
+           format('select count(*) from public.%I where owner_id is distinct from %L', r.relname, b));
+    if v <> '0' then v_fail := v_fail || format('12a %s shows %s rows not B''s', r.relname, v); end if;
+  end loop;
+  if pg_temp.t28_val('tenant_job', null, 'select count(*) from public.courses') <> '1' then
+    v_fail := v_fail || '12a tenant_job acting for B does not see B''s one course'::text;
+  end if;
+  -- 12b. its inserts are stamped B; a row for A is refused; A's rows cannot be touched
+  perform set_config('bb2dash.acting_owner', b::text, true);
+  v := pg_temp.t28_try('tenant_job', null, $q$insert into public.planner_events (kind, title, starts_at, ends_at)
+                                             values ('event', 'job wrote this', now(), now() + interval '1 hour')$q$);
+  if v <> 'ok:1' or not exists (select 1 from public.planner_events where title = 'job wrote this' and owner_id = b) then
+    v_fail := v_fail || format('12b insert as B: %s', v);
+  end if;
+  perform set_config('bb2dash.acting_owner', b::text, true);
+  v := pg_temp.t28_try('tenant_job', null, format($q$insert into public.planner_events (kind, title, starts_at, ends_at, owner_id)
+                                                    values ('event', 'for A', now(), now() + interval '1 hour', %L)$q$, a));
+  if v not like '42501%' then v_fail := v_fail || format('12b insert for A as B: %s', v); end if;
+  perform set_config('bb2dash.acting_owner', b::text, true);
+  v := pg_temp.t28_try('tenant_job', null, $q$update public.courses set title_short = 'x' where id = 'A28.101'$q$);
+  if v <> 'ok:0' then v_fail := v_fail || format('12b update of A''s course as B: %s', v); end if;
+  -- 12c. with no account acting, a job sees nothing (bridge off)
+  perform set_config('bb2dash.acting_owner', '', true);
+  if pg_temp.t28_val('tenant_job', null, 'select count(*) from public.courses') <> '0' then
+    v_fail := v_fail || '12c tenant_job with no account sees courses'::text;
+  end if;
+
+  -- 12d. the helpers: the owner comes from the job row; an unknown id clears it
+  insert into public.agent_requests (kind, scope, state, params, note, owner_id)
+  values ('sync', 'all', 'queued', '{}'::jsonb, 'phase28 B sync', b) returning id into v_req;
+  perform set_config('bb2dash.acting_owner', a::text, true);
+  perform private.act_for_request(v_req);
+  if current_setting('bb2dash.acting_owner', true) <> b::text then v_fail := v_fail || '12d act_for_request did not act for B'::text; end if;
+  perform private.act_for_request(-1);
+  if coalesce(current_setting('bb2dash.acting_owner', true), '') <> '' then v_fail := v_fail || '12d an unknown request kept an account'::text; end if;
+  perform private.act_for_run('f28f0000-0000-4000-8000-0000000000ff');
+  if coalesce(current_setting('bb2dash.acting_owner', true), '') <> '' then v_fail := v_fail || '12d an unknown run kept an account'::text; end if;
+
+  -- 12e. the sync runner is the operator's: B's queued sync is not offered, B's file is not listed
+  insert into public.bb_files (course_id, file_name, source_url, bb_course_id, owner_id)
+  values ('B28.101', 'b.pdf', 'https://blackboard.syracuse.edu/bbcswebdav/b28/b.pdf', 'B28.101.M001.FALL26', b) returning id into v_file;
+  perform set_config('bb2dash.acting_owner', '', true);
+  v := pg_temp.t28_val('sync_runner', null, format('select count(*) from public.sync_next() n where n.id = %s', v_req));
+  if v <> '0' then v_fail := v_fail || format('12e sync_next offered B''s sync: %s', v); end if;
+  v := pg_temp.t28_val('sync_runner', null, format('select count(*) from public.sync_file_worklist() w where w.id = %s', v_file));
+  if v <> '0' then v_fail := v_fail || format('12e sync_file_worklist listed B''s file: %s', v); end if;
+  v := pg_temp.t28_val('sync_runner', null, format('select public.sync_claim(%s)::text', v_req));
+  if v <> 'false' then v_fail := v_fail || format('12e sync_claim took B''s sync: %s', v); end if;
+
+  -- 12f. the tick runs once for each account
+  v := (public.transform_tick() ->> 'accounts');
+  if v::int <> (select count(*) from public.profiles) then v_fail := v_fail || format('12f tick accounts %s', v); end if;
+
+  delete from public.planner_events where title = 'job wrote this';
+  delete from public.bb_files where id = v_file;
+  delete from public.agent_requests where id = v_req;
+  perform set_config('bb2dash.acting_owner', '', true);
+  if cardinality(v_fail) > 0 then raise exception 'FAIL phase28 (12): %', array_to_string(v_fail, '; '); end if;
+end $$;
+
+-- ------------------------------------------------------------------------------------------
+-- 13. deleting A deletes everything A owns and nothing else
 -- ------------------------------------------------------------------------------------------
 do $$
 declare
@@ -490,7 +568,7 @@ begin
   select count(*) into v_b_after from public.courses where owner_id = b;
   if v_b_after <> v_b_before or v_b_after <> 1 then v_fail := v_fail || 'B lost rows'::text; end if;
   if exists (select 1 from public.profiles where id = a) then v_fail := v_fail || 'A''s profile survived'::text; end if;
-  if cardinality(v_fail) > 0 then raise exception 'FAIL phase28 (12): %', array_to_string(v_fail, '; '); end if;
+  if cardinality(v_fail) > 0 then raise exception 'FAIL phase28 (13): %', array_to_string(v_fail, '; '); end if;
 end $$;
 
 select 'phase28_tenancy_isolation: PASS' as result;

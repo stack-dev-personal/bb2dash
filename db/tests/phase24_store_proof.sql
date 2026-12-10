@@ -274,7 +274,7 @@ begin
                     else has_any_column_privilege(r.who::name, ('public.' || t.rel)::regclass, c.cmd)
                   end
               and exists (select 1 from pg_policies p
-                           where p.schemaname = 'public' and p.tablename = t.rel
+                           where p.policyname not like '%\_tenant\_job' /* Phase 28 (247) */ and p.schemaname = 'public' and p.tablename = t.rel
                              and p.permissive = 'PERMISSIVE'
                              and p.cmd in (c.cmd, 'ALL')
                              and (r.who::name = any (p.roles) or 'public'::name = any (p.roles)))
@@ -300,7 +300,7 @@ begin
                               then 't' else 'f' end,
                       ';' order by p.tablename collate "C", p.policyname collate "C") into v_got
       from pg_policies p
-     where p.schemaname = 'public'
+     where p.policyname not like '%\_tenant\_job' /* Phase 28 (247) */ and p.schemaname = 'public'
        and p.tablename in ('bb_file_text', 'bb_text_embeddings', 'workspace_documents',
                            'workspace_document_text', 'workspace_text_embeddings');
     if v_got is distinct from

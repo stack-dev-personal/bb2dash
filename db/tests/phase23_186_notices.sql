@@ -51,7 +51,7 @@ begin
                            'public.inbox_apply_archive(bigint, bigint, jsonb)'] loop
     select p.prosecdef, pg_get_userbyid(p.proowner) as owner, coalesce(p.proconfig, '{}') as cfg
       into r from pg_proc p where p.oid = f::regprocedure;
-    if not r.prosecdef or r.owner <> 'postgres' or not r.cfg @> array['search_path=public, pg_temp'] then
+    if not r.prosecdef or r.owner not in ('postgres', 'tenant_job') /* Phase 28 (247) */ or not r.cfg @> array['search_path=public, pg_temp'] then
       raise exception 'FAIL phase23_186 (shape): % lost SECURITY DEFINER, its owner or its search_path', f;
     end if;
     if has_function_privilege('anon', f, 'execute') or has_function_privilege('authenticated', f, 'execute')

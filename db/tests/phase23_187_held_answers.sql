@@ -167,7 +167,7 @@ begin
                            'public.sync_request_inbox_apply(bigint)'] loop
     select p.prosecdef, pg_get_userbyid(p.proowner) as owner, coalesce(p.proconfig, '{}') as cfg
       into r from pg_proc p where p.oid = f::regprocedure;
-    if not r.prosecdef or r.owner <> 'postgres' or not r.cfg @> array['search_path=public, pg_temp'] then
+    if not r.prosecdef or r.owner not in ('postgres', 'tenant_job') /* Phase 28 (247) */ or not r.cfg @> array['search_path=public, pg_temp'] then
       raise exception 'FAIL phase23_187_held_answers (shape): % lost SECURITY DEFINER, its owner or its search_path', f;
     end if;
   end loop;

@@ -130,7 +130,7 @@ begin
       into r from pg_proc p join pg_language l on l.oid = p.prolang where p.oid = f::regprocedure;
     if not r.prosecdef then v_fail := v_fail || format('%s is not security definer', f); end if;
     if r.lanname <> 'plpgsql' then v_fail := v_fail || format('%s is not plpgsql', f); end if;
-    if r.owner <> 'postgres' then v_fail := v_fail || format('%s is owned by %s', f, r.owner); end if;
+    if r.owner not in ('postgres', 'tenant_job') /* Phase 28 (247) */ then v_fail := v_fail || format('%s is owned by %s', f, r.owner); end if;
     if not r.cfg @> array['search_path=public, pg_temp'] then
       v_fail := v_fail || format('%s does not pin search_path = public, pg_temp', f);
     end if;

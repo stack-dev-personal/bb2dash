@@ -152,7 +152,7 @@ begin
   select string_agg(p.tablename || '.' || p.policyname || ':' || p.cmd || ':'
                     || array_to_string(p.roles, '+') || ':' || p.permissive, ', '
                     order by p.tablename collate "C", p.policyname collate "C") into v_got
-    from pg_policies p where p.schemaname = 'public' and p.tablename = any (v_tabs);
+    from pg_policies p where p.policyname not like '%\_tenant\_job' /* Phase 28 (247) */ and p.schemaname = 'public' and p.tablename = any (v_tabs);
   if v_got is distinct from
      'workspace_document_text.workspace_document_text_owner_select:SELECT:authenticated:PERMISSIVE, '
      'workspace_documents.workspace_documents_owner_select:SELECT:authenticated:PERMISSIVE, '
@@ -161,7 +161,7 @@ begin
   end if;
   select string_agg(p.policyname, ', ' order by p.policyname collate "C") into v_got
     from pg_policies p
-   where p.schemaname = 'public' and p.tablename = any (v_tabs)
+   where p.policyname not like '%\_tenant\_job' /* Phase 28 (247) */ and p.schemaname = 'public' and p.tablename = any (v_tabs)
      and coalesce(p.qual, '') || ' ' || coalesce(p.with_check, '') not like '%owner_id = ( SELECT auth.uid() AS uid)%';  -- Phase 28 (243)
   if v_got is not null then
     v_fail := v_fail || format('these policies do not test owner_id = auth.uid(): %s', v_got);
@@ -681,7 +681,7 @@ end $$;
 
 select 'phase24_190_store: PASS' as result,
        (select count(*) from pg_policies p
-         where p.schemaname = 'public'
+         where p.policyname not like '%\_tenant\_job' /* Phase 28 (247) */ and p.schemaname = 'public'
            and p.tablename in ('workspace_documents', 'workspace_document_text',
                                'workspace_text_embeddings')) as store_policies;
 

@@ -741,7 +741,7 @@ begin
   end if;
 
   if (select count(*) from pg_policies
-       where schemaname = 'public' and tablename = 'planner_event_series') <> 4 then
+       where policyname not like '%\_tenant\_job' /* Phase 28 (247) */ and schemaname = 'public' and tablename = 'planner_event_series') <> 4 then
     raise exception 'FAIL planner_event_series does not have four policies';
   end if;
 end $$;

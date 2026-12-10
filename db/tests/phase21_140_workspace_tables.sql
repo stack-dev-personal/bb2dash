@@ -137,7 +137,7 @@ begin
                     ', ' order by p.tablename collate "C", p.policyname collate "C")
     into v_got
     from pg_policies p
-   where p.schemaname = 'public'
+   where p.policyname not like '%\_tenant\_job' /* Phase 28 (247) */ and p.schemaname = 'public'
      and p.tablename in ('workspace_conversations', 'workspace_messages', 'workspace_requests',
                          'workspace_runner_heartbeat');
   v_want :=
@@ -158,7 +158,7 @@ begin
   -- three narrowed ones say what they narrow to.
   select string_agg(p.policyname, ', ' order by p.policyname collate "C") into v_got
     from pg_policies p
-   where p.schemaname = 'public' and p.tablename like 'workspace\_%'
+   where p.policyname not like '%\_tenant\_job' /* Phase 28 (247) */ and p.schemaname = 'public' and p.tablename like 'workspace\_%'
      -- Phase 28 (243): runner health is readable by every account on purpose
      and p.tablename not in ('workspace_runner_heartbeat', 'workspace_ingest_heartbeat', 'workspace_runner_beats')
      and coalesce(p.qual, '') || ' ' || coalesce(p.with_check, '') not like '%owner_id = ( SELECT auth.uid() AS uid)%';  -- Phase 28 (243)
@@ -166,12 +166,12 @@ begin
     v_fail := v_fail || format('these policies do not test owner_id = auth.uid(): %s', v_got);
   end if;
   if not exists (select 1 from pg_policies p
-                  where p.schemaname = 'public' and p.policyname = 'workspace_messages_owner_insert'
+                  where p.policyname not like '%\_tenant\_job' /* Phase 28 (247) */ and p.schemaname = 'public' and p.policyname = 'workspace_messages_owner_insert'
                     and p.with_check like '%role = ''user''%' and p.with_check like '%finished%') then
     v_fail := v_fail || 'workspace_messages_owner_insert does not require role = user and finished'::text;
   end if;
   if not exists (select 1 from pg_policies p
-                  where p.schemaname = 'public' and p.policyname = 'workspace_requests_owner_insert'
+                  where p.policyname not like '%\_tenant\_job' /* Phase 28 (247) */ and p.schemaname = 'public' and p.policyname = 'workspace_requests_owner_insert'
                     and p.with_check like '%state = ''queued''%'
                     and p.with_check like '%m.id = workspace_requests.user_message_id%'
                     and p.with_check like '%m.conversation_id = workspace_requests.conversation_id%'
@@ -179,7 +179,7 @@ begin
     v_fail := v_fail || 'workspace_requests_owner_insert does not require state = queued and a user message of the same conversation'::text;
   end if;
   if not exists (select 1 from pg_policies p
-                  where p.schemaname = 'public' and p.policyname = 'workspace_requests_owner_cancel'
+                  where p.policyname not like '%\_tenant\_job' /* Phase 28 (247) */ and p.schemaname = 'public' and p.policyname = 'workspace_requests_owner_cancel'
                     and p.qual like '%''queued''%' and p.qual like '%''claimed''%'
                     and p.with_check like '%state = ''cancelled''%'
                     and p.with_check like '%error_code = ''cancelled''%') then
@@ -613,7 +613,7 @@ select 'phase21_140_workspace_tables: PASS' as result,
            and c.relname in ('workspace_conversations', 'workspace_messages', 'workspace_requests',
                              'workspace_runner_heartbeat'))                        as tables_with_rls,
        (select count(*) from pg_policies p
-         where p.schemaname = 'public' and p.tablename like 'workspace\_%')         as policies,
+         where p.policyname not like '%\_tenant\_job' /* Phase 28 (247) */ and p.schemaname = 'public' and p.tablename like 'workspace\_%')         as policies,
        (select count(*) from pg_constraint k
          where k.contype = 'f'
            and k.conrelid in ('public.workspace_messages'::regclass,

@@ -78,7 +78,7 @@ begin
   end if;
   select string_agg(p.policyname || ':' || p.cmd || ':' || array_to_string(p.roles, '+'), ', '
                     order by p.policyname) into v_got
-    from pg_policies p where p.schemaname = 'public' and p.tablename = 'workspace_proposals';
+    from pg_policies p where p.policyname not like '%\_tenant\_job' /* Phase 28 (247) */ and p.schemaname = 'public' and p.tablename = 'workspace_proposals';
   if v_got is distinct from
      'workspace_proposals_owner_select:SELECT:authenticated, workspace_proposals_owner_update:UPDATE:authenticated' then
     v_fail := v_fail || format('policies are [%s]', v_got);
