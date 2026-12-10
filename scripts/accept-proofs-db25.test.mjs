@@ -441,6 +441,20 @@ test('proposals-not-queued: a queue that still lists the kind fails', async () =
   assert.equal((await fails('proposals-not-queued', params)).detail.run_items_in_queue, 3);
 });
 
+test('runner-grants: once Phase 30\'s 263 is applied the fence reads seventeen, and fourteen fails', async () => {
+  await db.exec('create function public.workspace_ai_route(text, bigint, uuid) returns jsonb language sql as $$ select null::jsonb $$');
+  try {
+    await db.exec('truncate public.v_workspace_runner_proof; insert into public.v_workspace_runner_proof values (17, true, 0, 180);');
+    await passes('runner-grants', {});
+    for (const row of ['(14, true, 0, 180)', '(18, true, 0, 180)']) {
+      await db.exec(`truncate public.v_workspace_runner_proof; insert into public.v_workspace_runner_proof values ${row};`);
+      await fails('runner-grants', {});
+    }
+  } finally {
+    await db.exec('drop function public.workspace_ai_route(text, bigint, uuid); truncate public.v_workspace_runner_proof; insert into public.v_workspace_runner_proof values (14, true, 0, 180);');
+  }
+});
+
 test('runner-grants: a fifteenth function, a missing propose or one table grant fails', async () => {
   for (const row of ['(15, true, 0, 180)', '(14, false, 0, 180)', '(14, true, 1, 180)']) {
     await db.exec(`truncate public.v_workspace_runner_proof; insert into public.v_workspace_runner_proof values ${row};`);

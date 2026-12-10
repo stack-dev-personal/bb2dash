@@ -23,6 +23,7 @@ declare
   v_got  text;
   r      record;
   v_def  integer;
+  v_want integer;
   v_rel  integer;
   v_all  integer;
 begin
@@ -69,8 +70,10 @@ begin
     from pg_class c
    where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'v', 'm', 'p', 'f', 'S');
   select * into r from public.v_workspace_runner_proof;
-  if r.definer_functions <> v_def or r.definer_functions <> 14 then
-    v_fail := v_fail || format('definer_functions %s (catalog %s), not 14', r.definer_functions, v_def);
+  -- fourteen, seventeen once Phase 30's 263 is applied (workspace_ai_route, _usage_put, _key_rejected).
+  v_want := case when to_regprocedure('public.workspace_ai_route(text, bigint, uuid)') is null then 14 else 17 end;
+  if r.definer_functions <> v_def or r.definer_functions <> v_want then
+    v_fail := v_fail || format('definer_functions %s (catalog %s), not %s', r.definer_functions, v_def, v_want);
   end if;
   if r.executes_propose is not true then v_fail := v_fail || 'executes_propose is not true'::text; end if;
   if r.relations_granted <> v_rel or r.relations_granted <> 0 then
@@ -84,7 +87,8 @@ begin
     v_fail := v_fail || 'the view is not exactly one row'::text;
   end if;
   -- The proof's own statement (acceptance/25/proofs.json, runner-grants).
-  if not (select (v.definer_functions = 14 and v.executes_propose and v.relations_granted = 0 and v.relations_checked > 0)
+  if not (select (v.definer_functions = 14 + (case when to_regprocedure('public.workspace_ai_route(text, bigint, uuid)') is null then 0 else 3 end)
+                  and v.executes_propose and v.relations_granted = 0 and v.relations_checked > 0)
             from public.v_workspace_runner_proof v) then
     v_fail := v_fail || 'the runner-grants proof does not read ok'::text;
   end if;
