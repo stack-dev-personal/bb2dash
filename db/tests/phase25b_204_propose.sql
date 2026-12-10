@@ -135,7 +135,10 @@ begin
     from pg_proc p
    where p.pronamespace = 'public'::regnamespace and p.prosecdef
      and has_function_privilege('workspace_runner', p.oid, 'execute');
+  -- Phase 30 (263) adds three: workspace_ai_key_rejected, workspace_ai_route, workspace_ai_usage_put.
   if v_got is distinct from
+     (case when to_regprocedure('public.workspace_ai_route(text, bigint, uuid)') is null then ''
+           else 'workspace_ai_key_rejected,workspace_ai_route,workspace_ai_usage_put,' end) ||
      'workspace_begin,workspace_claim,workspace_claim_v2,workspace_claim_v3,workspace_finish,'
      'workspace_heartbeat,workspace_job_claim,workspace_job_finish,workspace_planner_feed,'
      'workspace_propose,workspace_search_timing,workspace_stream,workspace_turn_context,workspace_turn_put' then

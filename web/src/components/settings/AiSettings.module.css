@@ -1,0 +1,253 @@
+/* AI provider settings (Phase 30). Existing tokens only; no raw colour, no new colour. */
+
+.screen {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  max-width: var(--size-760);
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--color-divider);
+}
+
+.heading {
+  margin: 0;
+  font-size: var(--text-md);
+  color: var(--color-text);
+}
+
+.note {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--color-neutral-400);
+  max-width: 62ch;
+}
+
+.error {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--color-danger);
+}
+
+.problem {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--color-danger-bg);
+  color: var(--color-text);
+  font-size: var(--text-sm);
+}
+
+/* The mode choice: one bordered row per option; the picked one carries the accent. */
+.choices {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.choice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  transition: var(--motion-control);
+}
+.choice:hover {
+  background: var(--color-hover);
+}
+.choice[data-checked] {
+  border-color: var(--color-accent);
+  background: var(--color-accent-tint-6);
+}
+.choice:has(input:disabled) {
+  cursor: not-allowed;
+}
+.choice:has(input:focus-visible) {
+  outline: var(--size-focus) solid var(--color-accent);
+  outline-offset: var(--size-focus-gap);
+}
+.choice input {
+  margin-top: var(--space-1);
+  accent-color: var(--color-accent);
+}
+
+.choiceText {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.choiceLabel {
+  font-size: var(--text-base);
+  color: var(--color-text);
+}
+
+.choiceDetail {
+  font-size: var(--text-sm);
+  color: var(--color-neutral-400);
+}
+
+/* The saved key: masked, its status, when it was last used, and Remove. */
+.keyRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.keyMask {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  color: var(--color-text);
+}
+
+.keyStatus {
+  font-size: var(--text-xs);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-neutral-300);
+}
+.keyStatus[data-status='invalid'] {
+  background: var(--color-danger-bg);
+  color: var(--color-danger);
+}
+
+.keyMeta {
+  font-size: var(--text-xs);
+  color: var(--color-neutral-500);
+}
+
+.keyForm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.fieldLabel {
+  font-size: var(--text-sm);
+  color: var(--color-neutral-300);
+}
+
+.fieldRow {
+  display: flex;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.input {
+  flex: 1 1 var(--size-280);
+  min-width: 0;
+  padding: var(--size-5) var(--size-10);
+  border-radius: var(--radius-control);
+  border: 1px solid var(--color-divider);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}
+.input:focus-visible {
+  outline: var(--size-focus) solid var(--color-accent);
+  outline-offset: var(--size-focus-gap);
+}
+.input[aria-invalid='true'] {
+  border-color: var(--color-danger);
+}
+
+/* Buttons: the Sync button's shape and tokens (InboxApplyButton.module.css). */
+.button,
+.buttonQuiet {
+  all: unset;
+  display: inline-flex;
+  align-items: center;
+  padding: var(--size-5) var(--size-10);
+  border-radius: var(--radius-control);
+  border: 1px solid var(--color-divider);
+  color: var(--color-neutral-300);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: var(--motion-control);
+}
+.button {
+  border-color: var(--color-accent);
+  color: var(--color-text);
+}
+.button:hover:not(:disabled),
+.buttonQuiet:hover:not(:disabled) {
+  background: var(--color-hover);
+  color: var(--color-text);
+  border-color: var(--color-accent);
+}
+.button:focus-visible,
+.buttonQuiet:focus-visible {
+  outline: var(--size-focus) solid var(--color-accent);
+  outline-offset: var(--size-focus-gap);
+}
+.button:disabled,
+.buttonQuiet:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.button[aria-busy='true'] {
+  cursor: progress;
+}
+
+/* This month's facts: a two-column list. */
+.facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--space-2) var(--space-6);
+  margin: 0;
+  font-size: var(--text-sm);
+}
+.facts dt {
+  color: var(--color-neutral-400);
+}
+.facts dd {
+  margin: 0;
+  color: var(--color-text);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The share of the included AI spent: a native <meter>, drawn with tokens in each engine. */
+.meter {
+  appearance: none;
+  display: block;
+  width: 100%;
+  max-width: var(--size-420);
+  height: var(--size-6);
+  border: 0;
+  border-radius: var(--radius-bar);
+  background: var(--color-surface);
+  overflow: hidden;
+}
+.meter::-webkit-meter-bar {
+  background: var(--color-surface);
+  border: 0;
+  border-radius: var(--radius-bar);
+}
+.meter::-webkit-meter-optimum-value,
+.meter::-webkit-meter-suboptimum-value {
+  background: var(--color-accent);
+}
+.meter::-webkit-meter-even-less-good-value {
+  background: var(--color-danger);
+}
+.meter::-moz-meter-bar {
+  background: var(--color-accent);
+}
+.meter:-moz-meter-sub-sub-optimum::-moz-meter-bar {
+  background: var(--color-danger);
+}

@@ -109,7 +109,7 @@ Supabase project: `goultdzqcavefcgnifdy` (us-east-1, Postgres 17). Full access v
   which re-reads the row and writes it, or marks the proposal `stale`; he may edit the proposed value before
   approving (`p_value`, checked by `workspace_proposal_value_check`; what was written is `approved_value`, beside
   the assistant's `new_value`); a proposal unanswered for 7 days expires
-  (a sweep every five minutes). No notes store is read. The runner's login executes fourteen SECURITY DEFINER functions (the
+  (a sweep every five minutes). No notes store is read. The runner's login executes fourteen SECURITY DEFINER functions (seventeen once Phase 30's 263 adds `workspace_ai_route`, `workspace_ai_usage_put` and `workspace_ai_key_rejected`) (the
   twelfth, 207 from Phase 25a, returns only eleven search timings, for the doctor's index row; the thirteenth,
   `workspace_claim_v3` (202); the fourteenth, `workspace_propose` (204)) and holds no table grant; through them,
   for a request or a job it holds, it reads the conversation, the course list, attached files' names and the
@@ -206,7 +206,7 @@ Supabase project: `goultdzqcavefcgnifdy` (us-east-1, Postgres 17). Full access v
   `/etc/hosts` at start. A refusal shows in Squid's log as `TCP_DENIED/200`. `sync`, `bb2dash-mcp` and
   `harness-jobs` stay open (brief 119, question 2). Never restart `egress` during a turn, an apply run or an upload.
   `workspace` (and `workspace-2`): the runner reaches the database only as the login role `workspace_runner`,
-  through fourteen SECURITY DEFINER functions (142, 143, 196, 199, 207, 202, 204), and mounts three secrets from `SECRETS_DIR` as files:
+  through fourteen SECURITY DEFINER functions (142, 143, 196, 199, 207, 202, 204; seventeen with Phase 30's 263), and mounts three secrets from `SECRETS_DIR` as files:
   `workspace_runner_db_url`, `claude_oauth_token`, `bb2dash_mcp_service_key` (the one credential there that
   could write; read only by the materials package, DECISIONS 2026-10-05). Its CLI config folder is a tmpfs.
   `workspace-ingest` reads his uploads: no model, no Claude token, no service key; its own network

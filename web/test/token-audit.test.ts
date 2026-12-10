@@ -138,6 +138,9 @@ const CLUSTER_MAP: ClusterMap = [
   ['web/src/components/grades/', 'screens-b'],
   ['web/src/components/materials/', 'screens-b'],
   ['web/src/components/workspace/', 'screens-b'],
+  // Phase 30: the AI provider settings screen.
+  ['web/src/app/(app)/settings/', 'screens-b'],
+  ['web/src/components/settings/', 'screens-b'],
 ];
 
 /** The path's cluster, or why it has none. */

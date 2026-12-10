@@ -14,9 +14,13 @@
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.19.0",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "libsodium-wrappers": "0.8.4",
     "pg": "8.23.0"
   },
   "devDependencies": {
+    "@types/libsodium-wrappers": "0.8.2",
     "@types/node": "24.9.2",
     "@types/pg": "8.23.1",
     "@vitest/coverage-v8": "5.0.1",

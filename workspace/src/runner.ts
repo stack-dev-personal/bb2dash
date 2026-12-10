@@ -21,8 +21,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import sodium from 'libsodium-wrappers';
+
+import { createAiRouter, createAiRpc, type AiRouter } from './ai-route.js';
 import { touchAlive } from './alive.js';
 import {
+  AI_ROUTER_ENV,
   BUDGET_CAP_HOLDS,
   DB_WATCHDOG_MS,
   FINISH_RETRY_MS,
@@ -40,6 +44,9 @@ import { writeNoServerConfig } from './mcp-config.js';
 import { createPromptReader } from './prompts.js';
 import { createCliTurn, spawnClaude } from './providers/claude-cli.js';
 import { createProviders } from './providers/index.js';
+import { openToolHost } from './providers/mcp-tools.js';
+import type { Provider } from './providers/types.js';
+import { parseBoxKeys } from './secrets/keys.js';
 import { createRetriever } from './retrieve.js';
 import { startTurn, type TurnDeps, type TurnHandle } from './turn.js';
 
@@ -254,6 +261,30 @@ function stamp(line: string): void {
   process.stdout.write(`${new Date().toISOString()} workspace: ${line}\n`);
 }
 
+/**
+ * The Phase 30 router: the app key and the box keys are read from their file secrets on every route, so a
+ * rotated secret is used without a restart; a box-key file that does not parse stops the start-up here.
+ */
+async function aiRouterFor(query: Parameters<typeof createAiRpc>[0], runnerName: string, cliProvider: Provider): Promise<AiRouter> {
+  await sodium.ready;
+  parseBoxKeys(readTextOrNull(PATHS.aiBoxKeysSecret));
+  const appKey = (): string | null => {
+    const text = readTextOrNull(PATHS.anthropicAppKeySecret)?.trim() ?? '';
+    return text === '' ? null : text;
+  };
+  stamp(`AI router on: app key ${appKey() === null ? 'absent' : 'present'}, box keys ${parseBoxKeys(readTextOrNull(PATHS.aiBoxKeysSecret)).size}`);
+  return createAiRouter({
+    rpc: createAiRpc(query),
+    runnerName,
+    cliProvider,
+    appKey,
+    keyPairs: () => parseBoxKeys(readTextOrNull(PATHS.aiBoxKeysSecret)),
+    sodium,
+    openToolHost,
+    log: stamp,
+  });
+}
+
 /** The real wiring: the two secrets by file, the no-server MCP config, one database connection, the search, the claude CLI. */
 export async function main(): Promise<number> {
   let config;
@@ -274,6 +305,15 @@ export async function main(): Promise<number> {
   const rpc = createRpc(query);
   const providers = createProviders({ claudeCli });
   const readPrompt = createPromptReader();
+  let router: AiRouter | undefined;
+  if (process.env[AI_ROUTER_ENV] === 'on') {
+    try {
+      router = await aiRouterFor(query, config.runnerName, providers['claude-cli']);
+    } catch (error) {
+      stamp(`cannot start: the AI router: ${messageOf(error)}`);
+      return EXIT_CONFIG;
+    }
+  }
   const runner = createRunner({
     rpc,
     providers,
@@ -284,7 +324,8 @@ export async function main(): Promise<number> {
     runnerName: config.runnerName,
     retrieve: createRetriever({ now: monotonicNow, log: stamp }),
     readPrompt,
-    jobs: createJobRunner({ rpc, providers, readPrompt, runnerName: config.runnerName, now: monotonicNow, log: stamp }),
+    jobs: createJobRunner({ rpc, providers, readPrompt, runnerName: config.runnerName, now: monotonicNow, log: stamp, router }),
+    router,
     jobKinds: jobKinds(process.env),
     touchAlive: () => touchAlive(PATHS.aliveFile),
   });
