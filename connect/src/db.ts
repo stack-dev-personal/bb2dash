@@ -21,7 +21,7 @@ export interface ConnectRpc {
   publish(jobId: string, state: string, number?: string): Promise<void>;
   takeCode(jobId: string): Promise<string | null>;
   profileWiped(jobId: string): Promise<void>;
-  activeFingerprints(): Promise<Map<string, string>>;
+  activeFingerprints(): Promise<Map<string, { fingerprint: string; active: boolean }>>;
 }
 
 export function pgConnectRpc(pool: pg.Pool, runner: string): ConnectRpc {
@@ -56,12 +56,12 @@ export function pgConnectRpc(pool: pg.Pool, runner: string): ConnectRpc {
       await q('select public.connect_profile_wiped($1, $2)', [jobId, runner]);
     },
     async activeFingerprints() {
-      // bb_credential_keys is readable by `authenticated`; the runner reads it through 253's function.
-      const rows = await q<{ key_id: string; fingerprint: string }>(
-        'select key_id, fingerprint from public.connect_key_fingerprints()',
+      // The runner holds no table grant; it reads the keys through 251's connect_key_fingerprints().
+      const rows = await q<{ key_id: string; fingerprint: string; active: boolean }>(
+        'select key_id, fingerprint, active from public.connect_key_fingerprints()',
         [],
       );
-      return new Map(rows.map((r) => [r.key_id, r.fingerprint]));
+      return new Map(rows.map((r) => [r.key_id, { fingerprint: r.fingerprint, active: r.active }]));
     },
   };
 }

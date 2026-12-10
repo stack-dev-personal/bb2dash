@@ -59,7 +59,8 @@ describe.skipIf(!DSN)('fake student end to end (local Postgres, real Chromium)',
     const keys = new Map([['bb-v1', pair]]);
     const rpc = pgConnectRpc(runnerPool, 'connect@test');
     await checkKeys(rpc, keys);
-    expect((await rpc.activeFingerprints()).get('bb-v1')).toBe(fingerprintOf(pair.publicKey));
+    expect((await rpc.activeFingerprints()).get('bb-v1')).toEqual({ fingerprint: fingerprintOf(pair.publicKey), active: true });
+    await expect(checkKeys(rpc, new Map())).rejects.toThrow(/active key bb-v1 is not in this worker/);
 
     // The browser's half: seal, then call the put as the student under RLS.
     const sealed = await sealPassword(pair.publicKey, { owner: FAKE, netid: 'fakestu1', password: CANARY });

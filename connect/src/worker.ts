@@ -28,14 +28,18 @@ export interface WorkerDeps {
   config?: Partial<DriverConfig>;
 }
 
-/** Refuses to run when the key file and the database disagree about any key the database lists. */
+/**
+ * Refuses to run when the key file and the database disagree about any key both hold, or when the
+ * database's active key (the one browsers seal to now) is not in this worker's key file.
+ */
 export async function checkKeys(rpc: ConnectRpc, keys: Map<string, KeyPair>): Promise<void> {
   const db = await rpc.activeFingerprints();
-  for (const [keyId, fp] of db) {
+  for (const [keyId, { fingerprint, active }] of db) {
     const mine = keys.get(keyId);
-    if (mine && mine.fingerprint !== fp) {
+    if (mine && mine.fingerprint !== fingerprint) {
       throw new SealedError(`key ${keyId}: this worker's fingerprint does not match the database's`);
     }
+    if (active && !mine) throw new SealedError(`the active key ${keyId} is not in this worker's key file`);
   }
 }
 

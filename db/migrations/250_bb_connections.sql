@@ -25,7 +25,6 @@ create unique index bb_credential_keys_one_active on public.bb_credential_keys (
 alter table public.bb_credential_keys enable row level security;
 -- Public keys are public: any signed-in user may read them (the onboarding page seals to the active one).
 create policy bb_credential_keys_read on public.bb_credential_keys for select to authenticated using (true);
-grant select on public.bb_credential_keys to authenticated;
 
 create table public.bb_connections (
   owner_id        uuid primary key default auth.uid() references auth.users (id) on delete cascade,
@@ -48,7 +47,6 @@ create table public.bb_connections (
 alter table public.bb_connections enable row level security;
 create policy bb_connections_owner_read on public.bb_connections for select to authenticated
   using (owner_id = (select auth.uid()));
-grant select on public.bb_connections to authenticated;
 
 create table public.bb_credential_events (
   id        bigint generated always as identity primary key,
@@ -64,7 +62,6 @@ create index bb_credential_events_owner_at on public.bb_credential_events (owner
 alter table public.bb_credential_events enable row level security;
 create policy bb_credential_events_owner_read on public.bb_credential_events for select to authenticated
   using (owner_id = (select auth.uid()));
-grant select on public.bb_credential_events to authenticated;
 
 create table public.bb_connect_allowlist (
   owner_id   uuid primary key references auth.users (id) on delete cascade,
@@ -80,5 +77,17 @@ select u.id, 'owner (Stack), Q1 (a) 2026-12-10'
 from auth.users u where lower(u.email) = 'emstacho@syr.edu'
 on conflict do nothing;
 
+-- Supabase's default privileges grant every new table to anon and authenticated; take them back so no
+-- write path exists even if a broad policy is added later (security review, 2026-12-10), then grant reads.
 revoke all on public.bb_credential_keys, public.bb_connections, public.bb_credential_events,
-  public.bb_connect_allowlist from anon;
+  public.bb_connect_allowlist from public, anon, authenticated;
+grant select on public.bb_credential_keys, public.bb_connections, public.bb_credential_events to authenticated;
+
+do $$
+begin
+  if has_table_privilege('authenticated', 'public.bb_credential_keys', 'insert, update, delete')
+     or has_table_privilege('authenticated', 'public.bb_connect_allowlist', 'select, insert, update, delete')
+     or has_table_privilege('authenticated', 'public.bb_connections', 'insert, update, delete') then
+    raise exception 'FAIL 250: the browser can write a key, the allow-list or a connection';
+  end if;
+end $$;
