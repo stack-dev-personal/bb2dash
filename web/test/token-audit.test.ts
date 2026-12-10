@@ -102,6 +102,7 @@ const CLUSTER_MAP: ClusterMap = [
   ['web/src/app/global-error.tsx', 'foundation'],
   ['web/src/app/NotFound.module.css', 'foundation'],
   ['web/src/app/login/', 'foundation'],
+  ['web/src/app/signup/', 'foundation'],
   ['web/src/app/privacy/', 'foundation'],
   ['web/src/app/terms/', 'foundation'],
   ['web/src/styles/tokens.module.css', 'foundation'],

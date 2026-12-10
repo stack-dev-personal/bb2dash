@@ -466,6 +466,47 @@ services:
         max-size: 10m
         max-file: "3"
 
+  # Phase 29: the sign-in and crawl worker for students (connect/, docker/connect/). Profile `connect`, so a
+  # plain `up` never starts it; start, restart and rebuild it alone: `docker compose --profile connect up -d
+  # --build connect`. It holds each student's Blackboard session (connect-profiles) and opens their sealed
+  # password only during a sign-in job, with the private key in bb_cred_private_key. It shares no network and
+  # no volume with `sync` (Stack's Blackboard login) or with any Claude process, and has no port. Its database
+  # login is connect_runner (251, 254: functions only, no table grant). Egress is open, as sync's is (brief 119,
+  # question 2): Microsoft's sign-in spans many hosts; an egress allow-list for it is a follow-up.
+  connect:
+    profiles: [connect]
+    build:
+      context: .
+      dockerfile: docker/connect/Dockerfile
+    image: bb2dash-connect:local
+    init: true
+    hostname: connect
+    user: pwuser
+    restart: unless-stopped
+    shm_size: 1gb
+    stop_grace_period: 30s
+    security_opt:
+      - seccomp=${BB2DASH_DIR:-.}/docker/sync/seccomp_profile.json
+    environment:
+      CONNECT_RUNNER_NAME: connect@bb2dash-connect
+    networks:
+      - connect-net
+    tmpfs:
+      - /tmp:size=512m,mode=1777
+    volumes:
+      # Credentials: each student's Blackboard session, one directory per account. Wiped per student on
+      # disconnect (profile_wipe jobs). Never in the vault, RAG or an unencrypted backup.
+      - connect-profiles:/home/pwuser/connect-profiles
+    secrets:
+      - connect_runner_db_url
+      - bb_cred_private_key
+      - supabase_publishable_key
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
 volumes:
   bb-profile:
   course-files:
@@ -484,6 +525,8 @@ volumes:
       o: "size=96m,uid=0,gid=1100,mode=0770"
   # The apply worker's CLI ~/.claude: transcripts only.
   apply-claude-home:
+  # Phase 29: students' Blackboard sessions (the connect worker's per-account Chromium profiles).
+  connect-profiles:
 
 networks:
   # The ingest worker's own bridge: it shares none with the sync or the Workspace (egress sits on it).
@@ -492,6 +535,8 @@ networks:
   workspace-net:
   # The apply worker's own bridge, for the same reason: never the network `sync` is on (egress apart).
   apply-net:
+  # The connect worker's own bridge (Phase 29): never the network `sync` or a Claude process is on.
+  connect-net:
 
 secrets:
   novnc_password:
@@ -519,3 +564,10 @@ secrets:
   # 5432; Phase 23, migration 181). It shares claude_oauth_token and bb2dash_mcp_service_key above.
   inbox_apply_db_url:
     file: ${SECRETS_DIR:-./secrets}/inbox_apply_db_url
+  # Phase 29: the connect worker's database login through the session pooler (role connect_runner, port
+  # 5432) and its sealed-box key file (scripts/ai-box-keygen.mjs --id bb-v1; public half registered with
+  # scripts/connect-key-sql.mjs). It also mounts supabase_publishable_key above, for the in-page crawler.
+  connect_runner_db_url:
+    file: ${SECRETS_DIR:-./secrets}/connect_runner_db_url
+  bb_cred_private_key:
+    file: ${SECRETS_DIR:-./secrets}/bb_cred_private_key

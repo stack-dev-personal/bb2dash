@@ -96,3 +96,50 @@ export async function revokeCalendarFeed(sb: SupabaseBrowserClient): Promise<boo
 export function isNotEnabled(error: unknown): boolean {
   return error instanceof Error && /not enabled for this account/.test(error.message);
 }
+
+// ---------------------------------------------------------------------------------------------------
+// First run (Phase 29): onboarding state (240's profiles) and the first sync (254).
+
+export interface SyncRequest {
+  id: string;
+  state: 'queued' | 'claimed' | 'done' | 'failed' | 'cancelled';
+  error: string | null;
+}
+
+export async function setOnboardingState(sb: SupabaseBrowserClient, state: 'in_progress' | 'complete'): Promise<void> {
+  const { data } = await sb.auth.getUser();
+  const uid = data.user?.id;
+  if (!uid) return;
+  const table = (sb as unknown as {
+    from(t: 'profiles'): { update(v: object): { eq(c: string, v: string): PromiseLike<{ error: { message: string } | null }> } };
+  }).from('profiles');
+  const res = await table.update({ onboarding_state: state }).eq('id', uid);
+  if (res.error) throw new Error(res.error.message);
+}
+
+export async function requestFirstSync(sb: SupabaseBrowserClient): Promise<string> {
+  return String(must<number | string>(await raw(sb).rpc('bb_ingest_request')));
+}
+
+export async function readLatestSync(sb: SupabaseBrowserClient): Promise<SyncRequest | null> {
+  const q = (sb as unknown as {
+    from(t: 'agent_requests'): {
+      select(c: string): {
+        eq(c: string, v: string): {
+          order(c: string, o: { ascending: boolean }): { limit(n: number): PromiseLike<{ data: unknown; error: { message: string } | null }> };
+        };
+      };
+    };
+  }).from('agent_requests');
+  const res = await q.select('id, state, result').eq('kind', 'sync').order('created_at', { ascending: false }).limit(1);
+  const row = (must<{ id: number | string; state: SyncRequest['state']; result: { error?: string } | null }[]>(res) ?? [])[0];
+  return row ? { id: String(row.id), state: row.state, error: row.result?.error ?? null } : null;
+}
+
+/** The 55000 refusals of bb_ingest_request, as the step's own words. */
+export function firstSyncRefusal(error: unknown): 'connect_first' | 'term_first' | null {
+  if (!(error instanceof Error)) return null;
+  if (/connect Blackboard first/.test(error.message)) return 'connect_first';
+  if (/pick your term first/.test(error.message)) return 'term_first';
+  return null;
+}
