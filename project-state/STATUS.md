@@ -16,6 +16,19 @@
 > the six-step acceptance script on 2026-09-16). Phase 9 merged 2026-09-15 (PR #10), Phase 8
 > 2026-09-14 (PR #8). Convention: see root `CLAUDE.md`.
 
+## Phase 28: tenancy foundation, first half (240-245), 2026-12-10: built on a branch, NOT applied to prod
+
+Every owned table carries `owner_id`, back-filled to Stack; every policy tests `owner_id = (select
+auth.uid())`; foreign keys are `(owner_id, key)`; sign-up is invite-only `@syr.edu`; crawls land only
+through `bb_raw_put`; Storage is scoped per owner. A single-tenant bridge keeps today's jobs writing as
+Stack and refuses any second account until the second half (course uuid key, tenant-scoped natural keys,
+every job naming its owner, 246-249). Proven on a local supabase/postgres 17 with the whole chain
+(`scripts/tenancy-localdb/`): `db/tests/phase28_tenancy_isolation.sql` passes and catches each planted
+leak; across all 115 units nothing that passes on main fails on the branch. Brief:
+`docs/planning/sprint-4-saas/128_PHASE28_tenancy.md` (design decisions D-1 to D-9, what was not verified,
+the cut-over steps). Next: the second half on the same branch; the cut-over waits for Fall grades and
+Stack's word.
+
 ## Where the product is
 
 **Backend foundation complete and live; GUI v1 deployed; retrieval polished; course page rebuilt Classroom-style (Phase 8); sync loop live (Phase 9); gradebook mirrored and shown as Blackboard's numbers, submissions catalogued, staged uploads (Phase 10a); planner week grid, Google Calendar push and announcements bell (Phase 11); planner events created in bb2dash and pushed to Google (Phase 11b); grade model on the Grades screens (Phase 10b), since Phase 12b one deterministic "graded so far" figure per course (10b's what-if and target solver removed).**
