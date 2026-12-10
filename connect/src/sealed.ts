@@ -8,9 +8,8 @@
  * fields are allowed. The worker refuses a payload whose owner or kind is not the job's, so a ciphertext
  * copied onto another student's row opens to nothing usable.
  *
- * Private keys come from one file secret (`bb_cred_private_key`), one line per key:
- * `<key_id> <base64 32-byte X25519 secret key>`. The public key is derived, never read, so the file
- * cannot disagree with itself; the fingerprint (first 16 hex of SHA-256 over the public key) must match
+ * Private keys come from one file secret (`bb_cred_private_key`), written by Phase 30's
+ * `scripts/ai-box-keygen.mjs --id bb-v1`. The public key is derived and checked against the file's; the fingerprint (first 16 hex of SHA-256 over the public key) must match
  * the database's `bb_credential_keys.fingerprint`, which the worker checks before it opens anything.
  */
 
@@ -39,23 +38,38 @@ export function fingerprintOf(publicKey: Uint8Array): string {
   return createHash('sha256').update(publicKey).digest('hex').slice(0, 16);
 }
 
-/** Parses the key file. Any malformed line fails the whole file, naming the line number, never its text. */
+/**
+ * Parses the key file, in the format of Phase 30's `scripts/ai-box-keygen.mjs --id bb-v1 --out <file>`:
+ * a JSON object `{ "bb-v1": { "public": "<base64>", "private": "<base64>" }, ... }`. The public key is
+ * derived from the private one and must equal the stored one. Only `bb-v<n>` ids are accepted: this
+ * worker never holds the Workspace's AI key. No error message carries key material.
+ */
 export async function loadKeyPairs(text: string): Promise<Map<string, KeyPair>> {
   await sodium.ready;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text.replace(/^\uFEFF/, ''));
+  } catch {
+    throw new SealedError('key file is not JSON');
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw new SealedError('key file is not a JSON object');
   const pairs = new Map<string, KeyPair>();
-  const lines = text.replace(/^﻿/, '').split(/\r?\n/);
-  lines.forEach((raw, i) => {
-    const line = raw.trim();
-    if (line === '' || line.startsWith('#')) return;
-    const m = /^(bb-v[0-9]{1,4})\s+([A-Za-z0-9+/=]+)$/.exec(line);
-    if (!m?.[1] || !m[2]) throw new SealedError(`key file line ${i + 1} is not "<key_id> <base64 key>"`);
-    const privateKey = new Uint8Array(Buffer.from(m[2], 'base64'));
+  for (const [keyId, entry] of Object.entries(parsed as Record<string, unknown>)) {
+    if (!/^bb-v[0-9]{1,4}$/.test(keyId)) throw new SealedError(`key file holds ${keyId}; this worker takes only bb-v<n> keys`);
+    const e = entry as { public?: unknown; private?: unknown } | null;
+    if (!e || typeof e.private !== 'string' || typeof e.public !== 'string') {
+      throw new SealedError(`key file entry ${keyId} is not { public, private }`);
+    }
+    const privateKey = new Uint8Array(Buffer.from(e.private, 'base64'));
     if (privateKey.length !== sodium.crypto_box_SECRETKEYBYTES) {
-      throw new SealedError(`key file line ${i + 1}: the key is not ${sodium.crypto_box_SECRETKEYBYTES} bytes`);
+      throw new SealedError(`key file entry ${keyId}: the key is not ${sodium.crypto_box_SECRETKEYBYTES} bytes`);
     }
     const publicKey = sodium.crypto_scalarmult_base(privateKey);
-    pairs.set(m[1], { keyId: m[1], publicKey, privateKey, fingerprint: fingerprintOf(publicKey) });
-  });
+    if (Buffer.from(publicKey).toString('base64') !== e.public) {
+      throw new SealedError(`key file entry ${keyId}: the public key does not belong to the private key`);
+    }
+    pairs.set(keyId, { keyId, publicKey, privateKey, fingerprint: fingerprintOf(publicKey) });
+  }
   if (pairs.size === 0) throw new SealedError('key file holds no key');
   return pairs;
 }

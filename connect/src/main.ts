@@ -3,7 +3,7 @@
  * the environment and file secrets, never the repo.
  *
  *   CONNECT_RUNNER_DB_URL  or the file /run/secrets/connect_runner_db_url   the connect_runner DSN
- *   BB_CRED_PRIVATE_KEY_FILE (default /run/secrets/bb_cred_private_key)     "<key_id> <base64>" per line
+ *   BB_CRED_PRIVATE_KEY_FILE (default /run/secrets/bb_cred_private_key)     scripts/ai-box-keygen.mjs JSON
  *   CONNECT_PROFILE_ROOT   (default /home/pwuser/connect-profiles)          one directory per tenant
  *   CONNECT_RUNNER_NAME    (default connect@<hostname>)
  *   CONNECT_POLL_MS        (default 5000)

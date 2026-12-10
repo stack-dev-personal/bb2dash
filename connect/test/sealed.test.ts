@@ -49,16 +49,21 @@ describe('sealed passwords', () => {
     expect((await openPassword(box, pair, { owner: OWNER })).password).toBe('pw');
   });
 
-  it('key file: derives the public key, and fails on a bad line without echoing it', async () => {
+  it('key file (ai-box-keygen.mjs format): derives and checks the public key, refuses ai- ids, never echoes a key', async () => {
     const pair = await generateKeyPair('bb-v1');
-    const b64 = Buffer.from(pair.privateKey).toString('base64');
-    const keys = await loadKeyPairs(`﻿# worker keys\nbb-v1 ${b64}\r\n`);
+    const pub = Buffer.from(pair.publicKey).toString('base64');
+    const priv = Buffer.from(pair.privateKey).toString('base64');
+    const keys = await loadKeyPairs(`\uFEFF${JSON.stringify({ 'bb-v1': { public: pub, private: priv } }, null, 2)}\n`);
     expect(keys.get('bb-v1')?.fingerprint).toBe(pair.fingerprint);
-    await expect(loadKeyPairs(`bb-v1 ${b64.slice(4)}`)).rejects.toThrow(/line 1: the key is not 32 bytes/);
-    const err = await loadKeyPairs(`ai-v1 ${b64}`).catch((e: Error) => e);
-    expect((err as Error).message).toMatch(/line 1 is not/);
-    expect((err as Error).message).not.toContain(b64);
-    await expect(loadKeyPairs('\n# nothing\n')).rejects.toThrow(/no key/);
+    const other = await generateKeyPair('bb-v2');
+    const mismatch = JSON.stringify({ 'bb-v1': { public: Buffer.from(other.publicKey).toString('base64'), private: priv } });
+    await expect(loadKeyPairs(mismatch)).rejects.toThrow(/does not belong/);
+    await expect(loadKeyPairs(JSON.stringify({ 'bb-v1': { public: pub, private: priv.slice(4) } }))).rejects.toThrow(/not 32 bytes/);
+    const err = await loadKeyPairs(JSON.stringify({ 'ai-v1': { public: pub, private: priv } })).catch((e: Error) => e);
+    expect((err as Error).message).toMatch(/only bb-v<n> keys/);
+    expect((err as Error).message).not.toContain(priv);
+    await expect(loadKeyPairs('bb-v1 abc')).rejects.toThrow(/not JSON/);
+    await expect(loadKeyPairs('{}')).rejects.toThrow(/no key/);
   });
 });
 
