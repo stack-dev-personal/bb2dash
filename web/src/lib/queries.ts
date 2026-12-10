@@ -19,6 +19,7 @@
  */
 
 import { queryOptions, useQuery } from '@tanstack/react-query';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { getSupabaseBrowserClient } from './supabase/client';
 import type { Database } from './supabase/database.types';
 
@@ -55,7 +56,39 @@ export const queryKeys = {
  * Queries
  * ------------------------------------------------------------------------ */
 
-/** Every course in the active term, ordered the way the nav lists them. */
+/**
+ * The ids of the active term, or null when nothing can say: migration 230 not applied (PostgREST
+ * answers 42703 for `terms.status`), or no term active. Phase 27.
+ */
+export async function fetchActiveTermIds(): Promise<string[] | null> {
+  const supabase = getSupabaseBrowserClient() as unknown as SupabaseClient;
+  const { data, error } = await supabase.from('terms').select('id').eq('status', 'active');
+  if (error) {
+    if ((error as { code?: unknown }).code === '42703') return null;
+    throw error;
+  }
+  const ids = ((data ?? []) as { id: unknown }[]).map((r) => String(r.id));
+  return ids.length > 0 ? ids : null;
+}
+
+/**
+ * The active term's ids for the course rail (Phase 27). Only the rail narrows to it: search, the
+ * materials browser and the planner's course picker keep every course, so an archived term stays
+ * searchable (Stack's answer to intake 122 Q11).
+ */
+export function activeTermOptions() {
+  return queryOptions({
+    queryKey: ['terms', 'active-ids'] as const,
+    queryFn: fetchActiveTermIds,
+    staleTime: 30 * 60 * 1000,
+  });
+}
+
+export function useActiveTermIds() {
+  return useQuery(activeTermOptions());
+}
+
+/** Every course, ordered the way the nav lists them. */
 export function coursesOptions() {
   return queryOptions({
     queryKey: queryKeys.courses(),

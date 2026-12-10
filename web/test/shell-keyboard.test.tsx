@@ -89,11 +89,11 @@ describe('the account menu acts as a menu', () => {
     expect(menuRows()[0]).toHaveFocus();
   });
 
-  it('lists Dark, Light and Auto in that order, then Sign out', () => {
+  it('lists Dark, Light and Auto in that order, then Terms and courses (Phase 27), then Sign out', () => {
     renderNav();
     fireEvent.click(accountButton());
 
-    expect(menuRows().map((row) => row.textContent)).toEqual(['Dark', 'Light', 'Auto', 'Sign out']);
+    expect(menuRows().map((row) => row.textContent)).toEqual(['Dark', 'Light', 'Auto', 'Terms and courses', 'Sign out']);
   });
 
   it('moves down and up between rows, and wraps at both ends', () => {

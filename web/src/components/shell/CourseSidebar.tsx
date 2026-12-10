@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useCallback, useEffect, useRef } from 'react';
-import { courseCode, courseKindLabel, useCourses } from '@/lib/queries';
+import { courseCode, courseKindLabel, useActiveTermIds, useCourses, type CourseSummary } from '@/lib/queries';
 import { SIDEBAR_ID } from '@/lib/sidebar-preference';
 import { Mark } from './icons';
 import { useSidebar } from './SidebarProvider';
@@ -31,6 +31,7 @@ export function CourseSidebar() {
   const { open, overlay, close, closeForNavigation, toggleRef } = useSidebar();
   const panelRef = useRef<HTMLElement | null>(null);
   const coursesQuery = useCourses();
+  const activeTerm = useActiveTermIds();
   /** The route this component last saw, so a mount is not read as a move. */
   const lastPathname = useRef(pathname);
 
@@ -73,7 +74,9 @@ export function CourseSidebar() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pathname]);
 
-  const courses = coursesQuery.data;
+  // Phase 27: after a rollover the rail lists the active term only. Until the active term is known,
+  // or when nothing can say (230 not applied, or the read failed), it lists every course, as before.
+  const courses = railCourses(coursesQuery.data, activeTerm.data);
 
   return (
     <div className={styles.wrap}>
@@ -143,4 +146,14 @@ export function CourseSidebar() {
       </button>
     </div>
   );
+}
+
+/** The rail's courses: the active term's when one is known, else every course (Phase 27). */
+export function railCourses(
+  courses: readonly CourseSummary[] | undefined,
+  activeTermIds: readonly string[] | null | undefined,
+): CourseSummary[] | undefined {
+  if (courses === undefined) return undefined;
+  if (!activeTermIds || activeTermIds.length === 0) return [...courses];
+  return courses.filter((c) => activeTermIds.includes(c.term_id));
 }

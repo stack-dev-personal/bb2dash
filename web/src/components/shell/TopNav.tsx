@@ -274,6 +274,10 @@ export function TopNav({ userEmail }: { userEmail: string | null }) {
                 </button>
               )}
               <ThemeMenu />
+              {/* Phase 27: next term's courses, entered before Blackboard has them. */}
+              <Link href="/onboarding" className={styles.ddRow} role="menuitem" onClick={user.close}>
+                Terms and courses
+              </Link>
               <button type="button" className={styles.ddRow} role="menuitem" onClick={signOut}>
                 Sign out
               </button>
