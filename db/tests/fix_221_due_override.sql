@@ -133,7 +133,8 @@ update app_settings set gcal_dirty = false where id;
 
 insert into assignment_progress (assignment_id, status)
 values ('TEST/fix-221', 'in_progress')
-on conflict (assignment_id) do update set status = excluded.status;
+-- Phase 28 (246): the key is per account now
+on conflict (owner_id, assignment_id) do update set status = excluded.status;
 
 do $$
 begin
@@ -144,7 +145,8 @@ end $$;
 
 insert into assignment_progress (assignment_id, due_override)
 values ('TEST/fix-221', timestamptz '2026-10-21 12:00 America/New_York')
-on conflict (assignment_id) do update set due_override = excluded.due_override;
+-- Phase 28 (246): the key is per account now
+on conflict (owner_id, assignment_id) do update set due_override = excluded.due_override;
 
 do $$
 begin

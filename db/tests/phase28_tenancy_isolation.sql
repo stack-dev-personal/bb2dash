@@ -1,5 +1,5 @@
 -- bb2dash :: db/tests/phase28_tenancy_isolation.sql
--- Phase 28 (tenancy foundation, migrations 240-244): two accounts, A and B, cannot see, change,
+-- Phase 28 (tenancy, migrations 240-249): two accounts, A and B, cannot see, change,
 -- reference or delete each other's rows, or Stack's.
 --
 -- RUN IT where 240-244 are applied and the session may write auth.users and tenancy_settings: the
@@ -21,7 +21,9 @@
 --      account's prefix
 --  10  catalog guards: RLS on every owned table, no anon policy in public, the definer functions
 --      reachable by anon/authenticated are exactly the reviewed list
---  11  deleting account A deletes every row A owns and nothing of B's
+--  11  per-account keys (246): B may use A's course id, Blackboard shell id and upload hash; a new
+--      account gets its default rows (settings, Workspace profile, effort weights, routines)
+--  12  deleting account A deletes every row A owns and nothing of B's
 
 begin;
 
@@ -429,7 +431,47 @@ begin
 end $$;
 
 -- ------------------------------------------------------------------------------------------
--- 11. deleting A deletes everything A owns and nothing else
+-- 11. per-account keys (246) and a new account's default rows
+-- ------------------------------------------------------------------------------------------
+do $$
+declare
+  a uuid := 'a28a0000-0000-4000-8000-00000000000a';
+  b uuid := 'a28a0000-0000-4000-8000-00000000000b';
+  op uuid := public.app_owner();
+  v text; v_fail text[] := '{}'; s text; t text;
+begin
+  -- B names a course, an assignment and a Blackboard shell exactly as A did
+  foreach v in array array[
+    $q$insert into public.courses (id, term_id, bb_course_id, subject, number, section, title_bb, title_short, kind, source)
+       values ('A28.101', 'FALL26', 'A28.101.M001.FALL26', 'A28', '101', 'M001', 'Twin', 'Twin', 'lecture', 'syllabus')$q$,
+    $q$insert into public.assignments (id, course_id, title, type, source) values ('A28.101/essay', 'A28.101', 'Essay', 'paper', 'syllabus')$q$,
+    $q$insert into public.assignment_progress (assignment_id, status) values ('A28.101/essay', 'planned')
+       on conflict (owner_id, assignment_id) do update set status = 'planned'$q$
+  ] loop
+    if pg_temp.t28_try('authenticated', b, v) not like 'ok:1' then
+      v_fail := v_fail || format('B %s -> %s', left(v, 50), pg_temp.t28_try('authenticated', b, v));
+    end if;
+  end loop;
+  -- A's row is untouched by B's upsert on the same key
+  select status::text into t from public.assignment_progress where owner_id = a and assignment_id = 'A28.101/essay';
+  if t is distinct from 'in_progress' then v_fail := v_fail || format('A''s progress became %s', t); end if;
+  -- the default rows: one settings row and one profile each; the operator's effort weights and routines
+  foreach s in array array['a', 'b'] loop
+    v := pg_temp.t28_val('authenticated', ('a28a0000-0000-4000-8000-00000000000' || s)::uuid,
+           'select concat_ws(''|'', (select count(*) from public.app_settings), (select count(*) from public.workspace_profile),
+                   (select count(*) from public.effort_base), (select count(*) from public.workspace_routines))');
+    t := concat_ws('|', 1, 1, (select count(*) from public.effort_base where owner_id = op),
+                   (select count(*) from public.workspace_routines where owner_id = op));
+    if v is distinct from t then v_fail := v_fail || format('%s default rows %s, expected %s', s, v, t); end if;
+  end loop;
+  -- leave B as check 12 expects it: one course
+  perform pg_temp.t28_try('authenticated', b, $q$delete from public.courses where id = 'A28.101'$q$);
+  if (select count(*) from public.courses where owner_id = b) <> 1 then v_fail := v_fail || 'B''s twin course stayed'::text; end if;
+  if cardinality(v_fail) > 0 then raise exception 'FAIL phase28 (11): %', array_to_string(v_fail, '; '); end if;
+end $$;
+
+-- ------------------------------------------------------------------------------------------
+-- 12. deleting A deletes everything A owns and nothing else
 -- ------------------------------------------------------------------------------------------
 do $$
 declare
@@ -448,7 +490,7 @@ begin
   select count(*) into v_b_after from public.courses where owner_id = b;
   if v_b_after <> v_b_before or v_b_after <> 1 then v_fail := v_fail || 'B lost rows'::text; end if;
   if exists (select 1 from public.profiles where id = a) then v_fail := v_fail || 'A''s profile survived'::text; end if;
-  if cardinality(v_fail) > 0 then raise exception 'FAIL phase28 (11): %', array_to_string(v_fail, '; '); end if;
+  if cardinality(v_fail) > 0 then raise exception 'FAIL phase28 (12): %', array_to_string(v_fail, '; '); end if;
 end $$;
 
 select 'phase28_tenancy_isolation: PASS' as result;
