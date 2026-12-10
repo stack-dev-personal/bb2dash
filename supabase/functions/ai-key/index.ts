@@ -54,7 +54,8 @@ async function userIdFor(authorization: string | undefined): Promise<string | nu
 
 async function checkKey(key: string): Promise<KeyCheck> {
   // GET /v1/models costs nothing and needs only a working key. No retries: one answer is enough.
-  const client = new Anthropic({ apiKey: key, maxRetries: 0, timeout: 10_000 });
+  // The base URL is named, so no function secret can send a user's key anywhere else.
+  const client = new Anthropic({ apiKey: key, baseURL: "https://api.anthropic.com", maxRetries: 0, timeout: 10_000 });
   try {
     await client.models.list({ limit: 1 });
     return keyCheckOf(200);

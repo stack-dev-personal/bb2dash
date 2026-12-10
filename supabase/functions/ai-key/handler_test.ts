@@ -1,9 +1,11 @@
 // bb2dash :: ai-key: tests
 //
-//   node --test supabase/functions/ai-key/handler_test.ts      (Node 22+; no Deno here)
+//   node --test supabase/functions/ai-key/handler_test.ts      (Node 22+)
+//   deno test --allow-read --allow-env supabase/functions/ai-key/handler_test.ts   (the function's runtime)
 //
-// Needs `npm ci` in workspace/ first: the round trip uses the real libsodium-wrappers from there. No
-// network, no database: the user lookup, the key check and the store are stand-ins. The keys are fake.
+// Under Node it needs `npm ci` in workspace/ first: the round trip uses the real libsodium-wrappers from
+// there. Under Deno it uses the same npm package and version index.ts imports. No database: the user
+// lookup, the key check and the store are stand-ins. The keys are fake.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -11,9 +13,12 @@ import assert from "node:assert/strict";
 import { openSecret, type SodiumLike } from "../_shared/sealed.ts";
 import { handleAiKey, keyCheckOf, type AiKeyDeps, type KeyCheck } from "./handler.ts";
 
-// The workspace's copy, imported by path: this folder has no node_modules of its own.
+// Under Deno, the npm package index.ts imports; under Node, the workspace's copy by path (this folder has no
+// node_modules of its own).
 const sodiumModule = await import(
-  new URL("../../../workspace/node_modules/libsodium-wrappers/dist/modules-esm/libsodium-wrappers.mjs", import.meta.url).href
+  "Deno" in globalThis
+    ? "npm:libsodium-wrappers@0.8.4"
+    : new URL("../../../workspace/node_modules/libsodium-wrappers/dist/modules-esm/libsodium-wrappers.mjs", import.meta.url).href
 );
 const sodium = sodiumModule.default as SodiumLike & {
   ready: Promise<void>;
