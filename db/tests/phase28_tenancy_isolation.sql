@@ -399,13 +399,27 @@ begin
    where schemaname = 'public' and 'anon' = any (roles);
   if v is not null then v_fail := v_fail || format('anon policies: %s', v); end if;
 
-  -- definer functions anon or authenticated can call: exactly the reviewed list
+  -- definer functions anon or authenticated can call: only reviewed ones. Phase 28's must all be
+  -- there; a later phase's are allowed once reviewed here (each acts on auth.uid() only, or refuses
+  -- 42501 unless its user argument is auth.uid()):
+  --   Phase 30 (260-264): ai_settings_set_mode, ai_settings_view, ai_usage_month, user_secret_revoke
   select string_agg(p.proname, ', ' order by p.proname) into v from pg_proc p
    where p.pronamespace = 'public'::regnamespace and p.prosecdef
-     and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute'));
-  if v is distinct from 'app_owner, bb_raw_put, calendar_push_now, inbox_accept_question, workspace_ask_with, '
-                        'workspace_document_delete, workspace_upload_register, workspace_upload_retry' then
-    v_fail := v_fail || format('definer functions reachable by users: %s', v);
+     and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute'))
+     and p.proname <> all (array['app_owner', 'bb_raw_put', 'calendar_push_now', 'inbox_accept_question',
+                                 'workspace_ask_with', 'workspace_document_delete', 'workspace_upload_register',
+                                 'workspace_upload_retry',
+                                 'ai_settings_set_mode', 'ai_settings_view', 'ai_usage_month', 'user_secret_revoke']);
+  if v is not null then
+    v_fail := v_fail || format('unreviewed definer functions reachable by users: %s', v);
+  end if;
+  select string_agg(x, ', ') into v
+    from unnest(array['app_owner', 'bb_raw_put', 'calendar_push_now', 'inbox_accept_question', 'workspace_ask_with',
+                      'workspace_document_delete', 'workspace_upload_register', 'workspace_upload_retry']) x
+   where not exists (select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = x
+                       and p.prosecdef and has_function_privilege('authenticated', p.oid, 'execute'));
+  if v is not null then
+    v_fail := v_fail || format('Phase 28''s user-callable definer functions missing: %s', v);
   end if;
   select string_agg(p.proname, ', ' order by p.proname) into v from pg_proc p
    where p.pronamespace = 'public'::regnamespace and p.prosecdef and has_function_privilege('anon', p.oid, 'execute');
