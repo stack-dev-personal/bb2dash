@@ -1,4 +1,4 @@
-# 129 — Phase 29 design: connections, the Blackboard credential vault, and the 2FA handoff
+# 129. Phase 29 design: connections, the Blackboard credential vault, and the 2FA handoff
 
 Date 2026-12-10 · Author: Phase 29 thread (Opus 5.5, cloud) · Product manager: Stack · Status: **DESIGN FOR
 REVIEW. Nothing in §3 (credential storage) is built until Stack answers §7.** Migrations: **250 to 259**
@@ -87,6 +87,9 @@ the public key's fingerprint is shown on the Connections page and pinned in the 
 
 * **250 `bb_credential_keys`**: `version int pk`, `public_key bytea`, `fingerprint text`, `active bool`,
   `created_at`. Readable by `authenticated` (it is public); written only by a migration or the rotation function.
+* **Shared with Phase 30:** the ciphertext row lives in Phase 30's `user_secrets` table (migration 260, kind
+  `blackboard_password`, scheme `x25519-sealed`), agreed between the threads on 2026-12-10, so the product has one
+  secret store. The `bb_credentials` shape below is what this phase needs from that row.
 * **250 `bb_credentials`**: `owner_id uuid pk` (one per tenant), `ciphertext bytea`, `key_version`,
   `netid_hint text` (`em*****`), `status` (`active`, `invalid`, `revoked`), `created_at`, `last_used_at`,
   `expires_at`. RLS: no select on `ciphertext` for anyone in the browser; the owner reads a view
