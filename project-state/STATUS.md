@@ -3119,8 +3119,8 @@ Brief `docs/planning/sprint-4-saas/127_PHASE31_BRIEF_billing-stub.md` (intake 12
   stack (supabase/postgres 17, 001-245) 270-272 apply clean, Phase 28's isolation test still passes, and this suite passes.
 * **Not done:** nothing deployed (no Supabase branch exists; Phase 28 proves tenancy on a local container); no real
   Stripe call (needs Stack's test keys). Built since: migration 273, the plan course limit (per term, per subject
-  and number, 23514 "billing: course limit"; brief 127 Appendix A), verified on a local stand-in, not yet on Phase
-  28's full stack; the `/billing` AI meter checked against Phase 30's real `ai_usage_month` (262).
+  and number, 23514 "billing: course limit"; brief 127 Appendix A), verified on a local stand-in and on Phase 28's
+  full stack (240-249, bridge off); the `/billing` AI meter checked against Phase 30's real `ai_usage_month` (262).
 * **Next:** Stack took B-1 to B-4 as built (2026-12-10; plans "for now"). He creates a Stripe test account and sets
   `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` with brief 127 §6. Applying 270-272 and deploying the two functions
   on the project waits for Phase 28's tenancy cut-over, after Fall grades post (Stack, 2026-12-10).

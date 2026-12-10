@@ -170,7 +170,9 @@ command line, so none lands in the shell history.
 
 Verified on a local Postgres 16 stand-in (the 001 `courses` columns with Phase 28's `(owner_id, id)` key and an owner
 policy; Phase 28's real stack could not be pulled here, Docker Hub rate-limited): T1-T9 pass, and five mutations each
-fail it (rows instead of courses, no per-term filter, no owner filter, insert-only trigger, off by one).
+fail it (rows instead of courses, no per-term filter, no owner filter, insert-only trigger, off by one). Then run by
+the Phase 28 thread on its full stack (supabase/postgres 17, 001-239 + 230 + 240-249 at 140b783, bridge off): 270-273
+apply clean; `phase31_270_billing`, `phase31_273_course_limit` and `phase28_tenancy_isolation` pass.
 
 ## Sources adapted
 
