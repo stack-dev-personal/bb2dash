@@ -3120,5 +3120,6 @@ Brief `docs/planning/sprint-4-saas/127_PHASE31_BRIEF_billing-stub.md` (intake 12
 * **Not done:** nothing deployed (no Supabase branch exists; Phase 28 proves tenancy on a local container); no real
   Stripe call (needs Stack's test keys); the course-limit trigger (draft 273, brief 127 Appendix A) can follow
   Phase 28's 245, since `courses.owner_id` comes from 241.
-* **Next:** Stack looks at the screenshots and answers B-1 to B-4 if he wants other defaults; then, on the shared
-  Supabase branch, apply 270-272 and deploy the two functions with `BILLING_PROVIDER=fake`.
+* **Next:** Stack took B-1 to B-4 as built (2026-12-10; plans "for now"). He creates a Stripe test account and sets
+  `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` with brief 127 §6. Applying 270-272 and deploying the two functions
+  on the project waits for his word (no Supabase branch exists).

@@ -13,7 +13,7 @@ Intake 122 Q6, default (b), taken 2026-12-10: **Stripe test mode**. Real Checkou
 anywhere, so no money can move. Until a Stripe test account exists, a **fake provider** stands in behind the same
 interface.
 
-## 2. Defaults taken (put to Stack in the thread on 2026-12-10; change any and it is a data edit)
+## 2. Defaults taken (put to Stack on 2026-12-10; **Stack took all four the same day**, the plans "for now"; a change is a data edit)
 
 | # | Question | Default built |
 |---|---|---|
@@ -109,14 +109,33 @@ the page, and the persisted cache would otherwise show the old plan for a minute
 **Not verified**: anything against real Stripe (api.stripe.com is blocked from cloud sessions; needs Stack's test keys);
 the functions deployed on Supabase (no branch exists; deploying to prod is not allowed).
 
-## 6. Stack's steps to see it with real Stripe test mode (when he wants to)
+## 6. Stack's steps to turn on Stripe test mode (B-1, his choice (a))
 
-1. Make a Stripe account; stay in **test mode**. Copy the `sk_test_...` key.
-2. `STRIPE_SECRET_KEY=sk_test_... node scripts/stripe-test-setup.mjs --webhook-url https://<ref>.supabase.co/functions/v1/billing-webhook`
-   (creates the products, prices, portal configuration and webhook; prints the `whsec_` once).
-3. On the Supabase branch: `supabase secrets set BILLING_PROVIDER=stripe STRIPE_SECRET_KEY=sk_test_... STRIPE_WEBHOOK_SECRET=whsec_... BILLING_ALLOWED_ORIGINS=<preview origin>`;
-   deploy `billing` (verify_jwt on) and `billing-webhook` (verify_jwt off).
-4. Pay with 4242 4242 4242 4242. `stripe trigger` and Stripe's test clocks exercise renewals.
+No Supabase branch exists, so the secrets go on the one project (`goultdzqcavefcgnifdy`). They do nothing until
+`billing` and `billing-webhook` are deployed there, which is a separate production step that needs Stack's word.
+Run in **PowerShell 7** (`-MaskInput`) from the repo on `claude/project-thread-botkv2`; no key is typed into a
+command line, so none lands in the shell history.
+
+1. Make a free Stripe account and keep the **Test mode** toggle on. Developers, API keys: reveal the `sk_test_...` key.
+2. Products, prices, portal and webhook (idempotent; it refuses a live key):
+   ```powershell
+   $env:STRIPE_SECRET_KEY = Read-Host "Stripe sk_test key" -MaskInput
+   node scripts/stripe-test-setup.mjs `
+     --webhook-url https://goultdzqcavefcgnifdy.supabase.co/functions/v1/billing-webhook `
+     --return-url https://web-git-claude-project-thread-botkv2-emstacho-sus-projects.vercel.app/billing
+   ```
+   It prints the webhook's `whsec_...` once.
+3. Store both as function secrets, then clear them from the session:
+   ```powershell
+   $env:STRIPE_WEBHOOK_SECRET = Read-Host "whsec from step 2" -MaskInput
+   supabase login   # only if the CLI is not signed in
+   supabase secrets set --project-ref goultdzqcavefcgnifdy STRIPE_SECRET_KEY=$env:STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET=$env:STRIPE_WEBHOOK_SECRET
+   supabase secrets list --project-ref goultdzqcavefcgnifdy   # shows names and digests, never values
+   Remove-Item Env:STRIPE_SECRET_KEY, Env:STRIPE_WEBHOOK_SECRET; Clear-Host
+   ```
+4. The session does the rest on his word: apply 270-272, deploy both functions, set `BILLING_PROVIDER=stripe` and
+   `BILLING_ALLOWED_ORIGINS` (no key in either). Then pay on the preview with 4242 4242 4242 4242; `stripe trigger`
+   and Stripe's test clocks exercise renewals and failures.
 
 ## 7. Known limits (by design, for a stub)
 
