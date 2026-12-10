@@ -30,6 +30,8 @@
 --  13  deleting account A deletes every row A owns and nothing of B's
 
 begin;
+-- The runners act as the owner for every unit (249); this one names every account itself.
+select set_config('bb2dash.acting_owner', '', true);
 
 -- ------------------------------------------------------------------------------------------
 -- helpers
@@ -86,7 +88,8 @@ declare v_fail text[] := '{}';
 begin
   insert into public.invite_codes (code, max_uses) values ('PHASE28TEST', 3);
 
-  -- bridge on: a second account is refused
+  -- bridge on (as before 249, whatever this database has): a second account is refused
+  update public.tenancy_settings set single_tenant_bridge = true where id;
   begin
     insert into auth.users (id, email, aud, role, raw_user_meta_data)
     values ('a28a0000-0000-4000-8000-00000000000a', 'alice28@syr.edu', 'authenticated', 'authenticated',
@@ -582,11 +585,30 @@ begin
   v := pg_temp.t28_val('sync_runner', null, format('select public.sync_claim(%s)::text', v_req));
   if v <> 'false' then v_fail := v_fail || format('12e sync_claim took B''s sync: %s', v); end if;
 
+  -- 12g (249). an embedding the service role writes with no account acting takes its text row's owner
+  insert into public.bb_file_text (file_id, unit_kind, unit_no, text, owner_id)
+  values (v_file, 'page', 1, 'b text', b);
+  perform set_config('bb2dash.acting_owner', '', true);
+  v := pg_temp.t28_try('service_role', null, format($q$insert into public.bb_text_embeddings (text_id, part_no, model, embedding)
+         select t.id, 1, 'gte-small', array_fill(0.01::real, array[384])::extensions.vector
+           from public.bb_file_text t where t.file_id = %s$q$, v_file));
+  if v <> 'ok:1' or not exists (select 1 from public.bb_text_embeddings e join public.bb_file_text t on t.id = e.text_id
+                                 where t.file_id = v_file and e.owner_id = b) then
+    v_fail := v_fail || format('12g service-role embedding did not take B''s owner: %s', v);
+  end if;
+  -- 12h (249). the apply worker's reads act for the account whose request it holds, and for nobody otherwise
+  if public.inbox_apply_act() is not null then v_fail := v_fail || '12h inbox_apply_act acted with no request held'::text; end if;
+  update public.agent_requests set kind = 'inbox_feedback', state = 'claimed', claimed_by = 'inbox-apply-runner' where id = v_req;
+  if public.inbox_apply_act() is distinct from b then v_fail := v_fail || '12h inbox_apply_act did not act for B'::text; end if;
+  perform set_config('bb2dash.acting_owner', '', true);
+
   -- 12f. the tick runs once for each account
   v := (public.transform_tick() ->> 'accounts');
   if v::int <> (select count(*) from public.profiles) then v_fail := v_fail || format('12f tick accounts %s', v); end if;
 
   delete from public.planner_events where title = 'job wrote this';
+  delete from public.bb_text_embeddings e using public.bb_file_text t where t.id = e.text_id and t.file_id = v_file;
+  delete from public.bb_file_text where file_id = v_file;
   delete from public.bb_files where id = v_file;
   delete from public.agent_requests where id = v_req;
   perform set_config('bb2dash.acting_owner', '', true);

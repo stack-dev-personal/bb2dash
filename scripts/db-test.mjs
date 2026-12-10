@@ -487,6 +487,9 @@ function readUnitText(unit) {
  * `deps.clientFactory` returns an unconnected client, which lets the unit tests prove that a
  * lint failure opens none.
  */
+/** Run before every unit (Phase 28, 249): its fixtures belong to the owner unless it says otherwise. */
+export const ACT_AS_OWNER_SQL = "select set_config('bb2dash.acting_owner', coalesce(public.app_owner()::text, ''), false)";
+
 export async function run(argv, deps = {}) {
   const out = deps.out ?? ((line) => process.stdout.write(`${line}\n`));
   const testsDir = deps.testsDir ?? path.join(REPO_ROOT, 'db', 'tests');
@@ -543,6 +546,10 @@ export async function run(argv, deps = {}) {
     for (const unit of units) {
       const client = await connect(factory);
       try {
+        // Phase 28 (249): with the single-tenant bridge off, a row written with no account acting
+        // has no owner. A unit's fixtures are the owner's, as they were while the bridge was on;
+        // a unit that signs in as someone else is that account (auth.uid() comes first).
+        await client.query(ACT_AS_OWNER_SQL);
         const result = await client.query(unit.text);
         if (findPassRow(result)) {
           out(`PASS  ${unit.name}`);

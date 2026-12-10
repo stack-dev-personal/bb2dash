@@ -20,7 +20,7 @@ for f in "${units[@]}"; do
   if [ -n "${LOADER[$f]:-}" ]; then cat "$T/${LOADER[$f]}" "$T/$f" > /tmp/bb2dash-unit.sql; else cp "$T/$f" /tmp/bb2dash-unit.sql; fi
   # a unit with no top-level begin runs in one transaction, so nothing it writes survives
   if grep -qi '^begin;' /tmp/bb2dash-unit.sql; then one=(); else one=(-1); fi
-  out=$(timeout 120 psql -h 127.0.0.1 -p "$PORT" -U supabase_admin -d postgres -v ON_ERROR_STOP=1 -q "${one[@]}" -f /tmp/bb2dash-unit.sql 2>&1)
+  out=$(timeout 120 psql -h 127.0.0.1 -p "$PORT" -U supabase_admin -d postgres -v ON_ERROR_STOP=1 -q "${one[@]}" -c "select set_config('bb2dash.acting_owner', coalesce(public.app_owner()::text, ''), false)" -f /tmp/bb2dash-unit.sql 2>&1)
   if grep -q ': PASS' <<<"$out" && ! grep -q 'ERROR:' <<<"$out"; then echo "PASS $f"
   else echo "FAIL $f $(grep -m1 'ERROR:' <<<"$out" | sed 's/^psql:[^ ]* //' | cut -c1-200)"; fi
 done

@@ -85,7 +85,9 @@ $$;
 comment on function private.operator_id() is 'The account that runs the service (Stack): the first operator profile (247).';
 
 -- Each helper: the job row's owner becomes the acting account; an id that names no row clears it, so
--- the caller sees nothing rather than whatever an earlier statement acted for.
+-- the caller sees nothing rather than whatever an earlier statement acted for. A null id (a call made
+-- outside any job, e.g. close_cleared_gaps(null, 'manual') from a session already acting) changes
+-- nothing.
 create or replace function private.act_for_owner_or_clear(p_owner uuid) returns void
   language plpgsql security definer set search_path = '' as $$
 begin
@@ -110,6 +112,7 @@ create or replace function private.act_for_run(p_run_id uuid) returns void
   language plpgsql security definer set search_path = '' as $$
 declare v uuid;
 begin
+  if p_run_id is null then return; end if;
   select s.owner_id into v from public.sync_runs s
    where s.run_id = p_run_id and s.scope is distinct from 'unregistered' order by s.id limit 1;
   if v is null then
@@ -124,30 +127,35 @@ end $$;
 create or replace function private.act_for_sync_run(p_sync_run_id bigint) returns void
   language plpgsql security definer set search_path = '' as $$
 begin
+  if p_sync_run_id is null then return; end if;
   perform private.act_for_owner_or_clear((select s.owner_id from public.sync_runs s where s.id = p_sync_run_id));
 end $$;
 
 create or replace function private.act_for_request(p_request bigint) returns void
   language plpgsql security definer set search_path = '' as $$
 begin
+  if p_request is null then return; end if;
   perform private.act_for_owner_or_clear((select a.owner_id from public.agent_requests a where a.id = p_request));
 end $$;
 
 create or replace function private.act_for_workspace_request(p_request_id bigint) returns void
   language plpgsql security definer set search_path = '' as $$
 begin
+  if p_request_id is null then return; end if;
   perform private.act_for_owner_or_clear((select r.owner_id from public.workspace_requests r where r.id = p_request_id));
 end $$;
 
 create or replace function private.act_for_conversation(p_conversation_id uuid) returns void
   language plpgsql security definer set search_path = '' as $$
 begin
+  if p_conversation_id is null then return; end if;
   perform private.act_for_owner_or_clear((select c.owner_id from public.workspace_conversations c where c.id = p_conversation_id));
 end $$;
 
 create or replace function private.act_for_document(p_document_id bigint) returns void
   language plpgsql security definer set search_path = '' as $$
 begin
+  if p_document_id is null then return; end if;
   perform private.act_for_owner_or_clear((select d.owner_id from public.workspace_documents d where d.id = p_document_id));
 end $$;
 
@@ -6319,12 +6327,13 @@ reset role;
 create function public.transform_tick() returns jsonb
   language plpgsql security definer set search_path = '' as $$
 declare r record; v jsonb := '{}'::jsonb;
+  v_prev text := coalesce(current_setting('bb2dash.acting_owner', true), '');   -- the caller's, given back at the end
 begin
   for r in select p.id from public.profiles p order by p.created_at, p.id loop
     perform private.act_for(r.id);
     v := private.jsonb_sum_merge(v, public.transform_tick_account());
   end loop;
-  perform set_config('bb2dash.acting_owner', '', true);
+  perform set_config('bb2dash.acting_owner', v_prev, true);
   return v || jsonb_build_object('accounts', (select count(*) from public.profiles), 'at', now());
 end $$;
 comment on function public.transform_tick() is
@@ -6344,6 +6353,7 @@ reset role;
 create function public.workspace_job_claim(p_runner text, p_kinds text[]) returns jsonb
   language plpgsql security definer set search_path = '' as $$
 declare r record; v jsonb;
+  v_prev text := coalesce(current_setting('bb2dash.acting_owner', true), '');   -- the caller's, given back
 begin
   -- The body's first step, for every account: the first call that asks for memory jobs stamps the
   -- time, once (nothing said before it is remembered).
@@ -6359,10 +6369,11 @@ begin
     perform private.act_for(r.id);
     v := public.workspace_job_claim_account(p_runner, p_kinds);
     if v is not null then
+      perform set_config('bb2dash.acting_owner', v_prev, true);
       return v;   -- the same shape as before; workspace_job_finish acts for the conversation's owner
     end if;
   end loop;
-  perform set_config('bb2dash.acting_owner', '', true);
+  perform set_config('bb2dash.acting_owner', v_prev, true);
   return null;
 end $$;
 comment on function public.workspace_job_claim(text, text[]) is

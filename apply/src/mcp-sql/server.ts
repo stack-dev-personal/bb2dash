@@ -82,6 +82,9 @@ function createRunner(dsn: string, ca: string, log: (line: string) => void): Sql
       const driver = await connected();
       try {
         await driver.query('begin transaction read only');
+        // Phase 28 (249): read as the account whose request this worker holds; with none (or two)
+        // held, the read finds nothing.
+        await driver.query('select public.inbox_apply_act()');
         // Wrapped, so at most `limit` rows cross the wire. The line breaks keep a trailing `--`
         // comment of the statement from swallowing the closing bracket.
         const inner = sql.trim().replace(/;\s*$/, '');
