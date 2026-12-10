@@ -13,6 +13,8 @@
 --      spent -> usage_limit; a rejected key -> invalid, and the next route refuses.
 --   4. Usage. Costed at list price; the CLI only for the operator; ai_usage_month sums by mode and refuses
 --      another user's uid.
+--   5. ai_settings_view (264): the caller's own facts, the key's hint and status without its ciphertext,
+--      subscription_cli offered to the operator alone, nothing for anon.
 --
 -- RUN IT: psql -v ON_ERROR_STOP=1 -f db/tests/phase30_ai_providers.sql (as postgres). Nothing is committed:
 -- one transaction, rolled back at the end. Fixture users are inserted inside it when absent.
@@ -326,6 +328,59 @@ do $$ begin
     raise exception 'FAIL 4n: a revoked key kept its ciphertext';
   end if;
 end $$;
+
+-- =============================================================================================
+-- 5. The settings page's one read (264): own facts only, no ciphertext
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000b1","role":"authenticated"}', true);
+do $$
+declare
+  v jsonb := public.ai_settings_view();
+begin
+  if v ->> 'chosen_mode' <> 'byok' or v -> 'modes' <> '["byok", "app_key"]'::jsonb
+     or v -> 'model_tiers' <> '["haiku", "sonnet"]'::jsonb or (v ->> 'cap_usd_micros')::bigint <> 1000
+     or not (v ->> 'plan_known')::boolean then
+    raise exception 'FAIL 5a: B''s view is %', v;
+  end if;
+  -- B revoked the key in section 4: no key, and the month still shows B's spend.
+  if v -> 'key' <> 'null'::jsonb or (v -> 'usage' ->> 'byok_cost_usd_micros')::bigint <> 3000001 then
+    raise exception 'FAIL 5b: B''s key or month is wrong in %', v;
+  end if;
+end $$;
+reset role;
+
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000c1","role":"authenticated"}', true);
+do $$
+declare
+  v jsonb := public.ai_settings_view();
+begin
+  if v -> 'key' ->> 'hint' <> 'zz99' or v -> 'key' ->> 'status' <> 'unverified' or v -> 'key' ? 'ciphertext'
+     or v ->> 'mode' <> 'app_key' or v -> 'chosen_mode' <> 'null'::jsonb
+     or (v -> 'usage' ->> 'app_key_cost_usd_micros')::bigint <> 1000 then
+    raise exception 'FAIL 5c: C''s view is %', v;
+  end if;
+end $$;
+reset role;
+
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000a1","role":"authenticated"}', true);
+do $$ begin
+  if not (public.ai_settings_view() -> 'modes') ? 'subscription_cli' then
+    raise exception 'FAIL 5d: the operator is not offered subscription_cli';
+  end if;
+end $$;
+reset role;
+
+set local role anon;
+select set_config('request.jwt.claims', '{"role":"anon"}', true);
+do $$ begin
+  begin
+    perform public.ai_settings_view();
+    raise exception 'FAIL 5e: anon read a settings view';
+  exception when insufficient_privilege then null; end;
+end $$;
+reset role;
 
 select 'phase30_ai_providers: PASS' as result;
 rollback;
