@@ -112,7 +112,7 @@ the functions deployed on Supabase (no branch exists; deploying to prod is not a
 ## 6. Stack's steps to turn on Stripe test mode (B-1, his choice (a))
 
 No Supabase branch exists, so the secrets go on the one project (`goultdzqcavefcgnifdy`). They do nothing until
-`billing` and `billing-webhook` are deployed there, which is a separate production step that needs Stack's word.
+`billing` and `billing-webhook` are deployed there, which Stack set for Phase 28's tenancy cut-over (2026-12-10).
 Run in **PowerShell 7** (`-MaskInput`) from the repo on `claude/project-thread-botkv2`; no key is typed into a
 command line, so none lands in the shell history.
 

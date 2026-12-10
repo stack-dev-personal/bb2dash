@@ -3122,4 +3122,4 @@ Brief `docs/planning/sprint-4-saas/127_PHASE31_BRIEF_billing-stub.md` (intake 12
   Phase 28's 245, since `courses.owner_id` comes from 241.
 * **Next:** Stack took B-1 to B-4 as built (2026-12-10; plans "for now"). He creates a Stripe test account and sets
   `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` with brief 127 §6. Applying 270-272 and deploying the two functions
-  on the project waits for his word (no Supabase branch exists).
+  on the project waits for Phase 28's tenancy cut-over, after Fall grades post (Stack, 2026-12-10).
