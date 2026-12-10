@@ -107,7 +107,7 @@ the page, and the persisted cache would otherwise show the old plan for a minute
 | `scripts/stripe-test-setup.test.mjs` | **4/4** |
 | Web: `vitest` full suite | 4,077 tests, **1 failure that is not this phase's** (`PlannerWeek.series` "All events", fails identically on the base commit) |
 | Web: `tsc`, `eslint`, `next build`, token audit | **pass** |
-| Phase 28's local stack (`scripts/tenancy-localdb/up.sh`, supabase/postgres 17, migrations 001-245 plus 270-272), run by the Phase 28 thread | 270-272 **apply clean**; `phase28_tenancy_isolation` **still passes** with them in; this suite **passes** under the sign-up gate (bridge off, invite code, @syr.edu) |
+| Phase 28's local stack (`scripts/tenancy-localdb/up.sh`, supabase/postgres 17, migrations 001-245 plus 270-272), run by the Phase 28 thread | 270-272 **apply clean**; `phase28_tenancy_isolation` **still passes** with them in; this suite **passes** under the sign-up gate (bridge off, invite code, @syr.edu). Re-run at d6490be on **240-249 with the bridge off**: apply clean, this suite (with T15) and `phase28_tenancy_isolation` pass |
 | Browser walk in Chromium against the local database (a scratch stand-in for the Supabase gateway) | plans, checkout, decline, pay, portal, failed renewal, cancel: **all passed, no page errors**; 3 layout defects found and fixed |
 
 **Not verified**: anything against real Stripe (api.stripe.com is blocked from cloud sessions; needs Stack's test keys);
