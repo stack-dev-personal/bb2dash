@@ -260,8 +260,37 @@ async function storeSecrets(config, values) {
   }
 }
 
+/**
+ * Phase 28 (246, 249): app_settings holds one row per account, and Google push is the operator's.
+ * The service key is not scoped by row security, so the PATCH names the operator's row. A database
+ * from before Phase 28 has no `profiles` (PostgREST answers 404) and one settings row: no filter.
+ */
+export function settingsPath(operatorId) {
+  return operatorId
+    ? `/rest/v1/app_settings?id=eq.true&owner_id=eq.${encodeURIComponent(operatorId)}`
+    : "/rest/v1/app_settings?id=eq.true";
+}
+
+export function operatorFrom(status, rows) {
+  if (status === 404) return null;
+  if (!Array.isArray(rows) || rows.length !== 1 || typeof rows[0]?.id !== "string") {
+    throw new Error(`expected one operator account in profiles, found ${Array.isArray(rows) ? rows.length : "none"}`);
+  }
+  return rows[0].id;
+}
+
+async function operatorId(config) {
+  const response = await fetch(`${config.supabaseUrl}/rest/v1/profiles?is_operator=eq.true&select=id`, {
+    headers: serviceHeaders(config.serviceKey),
+  });
+  if (!response.ok && response.status !== 404) {
+    throw new Error(`GET /rest/v1/profiles -> HTTP ${response.status}`);
+  }
+  return operatorFrom(response.status, response.ok ? await response.json() : null);
+}
+
 async function storeCalendarId(config) {
-  await postgrest(config.supabaseUrl, config.serviceKey, "/rest/v1/app_settings?id=eq.true", {
+  await postgrest(config.supabaseUrl, config.serviceKey, settingsPath(await operatorId(config)), {
     method: "PATCH",
     headers: { prefer: "return=minimal" },
     body: JSON.stringify({ gcal_calendar_id: config.calendarId }),

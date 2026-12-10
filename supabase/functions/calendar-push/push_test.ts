@@ -1524,6 +1524,7 @@ function fakeTable(errors: Partial<Record<TableCall["op"], string>> = {}) {
 }
 
 const NOW = "2026-09-16T21:00:00.000Z";
+const OPERATOR = "00000000-0000-4000-8000-0000000000a1";
 const liveRow: MirrorRow = {
   source: "planner",
   ref_id: uuid(1),
@@ -1537,6 +1538,7 @@ const liveRow: MirrorRow = {
 test("R2-2: every mirror write throws when PostgREST answers with an error", async () => {
   const failing = createMirrorStore(
     fakeTable({ upsert: "boom", update: "boom", delete: "boom" }).client,
+    OPERATOR,
     () => NOW,
   );
   await assert.rejects(failing.saveSuccess(liveRow), /calendar_events upsert: boom/);
@@ -1548,9 +1550,9 @@ test("R2-2: every mirror write throws when PostgREST answers with an error", asy
   await assert.rejects(failing.remove("planner", uuid(1)), /calendar_events delete: boom/);
 });
 
-test("R2-2: the store scopes every write by (source, ref_id) and caps last_error", async () => {
+test("R2-2 / 249: the store scopes every write by (owner_id, source, ref_id) and caps last_error", async () => {
   const { client, calls } = fakeTable();
-  const store = createMirrorStore(client, () => NOW);
+  const store = createMirrorStore(client, OPERATOR, () => NOW);
   await store.saveSuccess(liveRow);
   await store.saveFailure("assignment", "IST.323/quiz-03", "x".repeat(ITEM_ERROR_LIMIT + 50));
   await store.markDeleting("planner", uuid(2));
@@ -1558,18 +1560,22 @@ test("R2-2: the store scopes every write by (source, ref_id) and caps last_error
 
   assert.deepEqual(calls[0], {
     op: "upsert",
-    values: { ...liveRow, last_error: null, last_pushed_at: NOW, updated_at: NOW },
-    options: { onConflict: "source,ref_id" },
+    values: { ...liveRow, owner_id: OPERATOR, last_error: null, last_pushed_at: NOW, updated_at: NOW },
+    options: { onConflict: "owner_id,source,ref_id" },
     filters: [],
   });
-  assert.deepEqual(calls[1].filters, [["source", "assignment"], ["ref_id", "IST.323/quiz-03"]]);
+  assert.deepEqual(calls[1].filters, [["owner_id", OPERATOR], ["source", "assignment"], ["ref_id", "IST.323/quiz-03"]]);
   assert.equal((calls[1].values!.last_error as string).length, ITEM_ERROR_LIMIT);
   assert.deepEqual(calls[2], {
     op: "update",
     values: { state: "deleting", updated_at: NOW },
-    filters: [["source", "planner"], ["ref_id", uuid(2)]],
+    filters: [["owner_id", OPERATOR], ["source", "planner"], ["ref_id", uuid(2)]],
   });
-  assert.deepEqual(calls[3], { op: "delete", filters: [["source", "planner"], ["ref_id", uuid(3)]] });
+  assert.deepEqual(calls[3], { op: "delete", filters: [["owner_id", OPERATOR], ["source", "planner"], ["ref_id", uuid(3)]] });
+});
+
+test("249: the store refuses to start without an owner to write for", () => {
+  assert.throws(() => createMirrorStore(fakeTable().client, "", () => NOW), /no owner/);
 });
 
 test("R2-2: a failed markDeleting stops the run before Google is asked to delete", async () => {
@@ -1582,7 +1588,7 @@ test("R2-2: a failed markDeleting stops the run before Google is asked to delete
       desired: onePerKind().filter((i) => i.ref_id !== uuid(3)), // uuid(3) must be deleted
       mirror: [...rows.values()],
       google: google.client,
-      store: createMirrorStore(fakeTable({ update: "connection reset" }).client, () => NOW),
+      store: createMirrorStore(fakeTable({ update: "connection reset" }).client, OPERATOR, () => NOW),
       sleep: noSleep,
     }),
     /calendar_events update state: connection reset/,

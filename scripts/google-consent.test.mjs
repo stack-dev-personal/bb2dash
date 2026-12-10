@@ -12,6 +12,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  operatorFrom,
+  settingsPath,
   AUTH_ENDPOINT,
   base64url,
   buildAuthUrl,
@@ -137,4 +139,14 @@ test("readEnv names every missing variable and refuses the primary calendar", ()
 test("serviceHeaders: a legacy JWT key is also a Bearer, an sb_secret key is apikey only", () => {
   assert.deepEqual(serviceHeaders("eyJabc"), { apikey: "eyJabc", authorization: "Bearer eyJabc" });
   assert.deepEqual(serviceHeaders("sb_secret_abc"), { apikey: "sb_secret_abc" });
+});
+
+test("249: the calendar id goes to the operator's settings row only", () => {
+  const op = "00000000-0000-4000-8000-0000000000a1";
+  assert.equal(settingsPath(op), `/rest/v1/app_settings?id=eq.true&owner_id=eq.${op}`);
+  assert.equal(settingsPath(null), "/rest/v1/app_settings?id=eq.true");
+  assert.equal(operatorFrom(200, [{ id: op }]), op);
+  assert.equal(operatorFrom(404, null), null);
+  assert.throws(() => operatorFrom(200, []), /found 0/);
+  assert.throws(() => operatorFrom(200, [{ id: op }, { id: "x" }]), /found 2/);
 });

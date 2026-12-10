@@ -43,21 +43,25 @@ function check(result: PostgrestResultLike, what: string): void {
 }
 
 /**
- * Every statement is scoped by the mirror's full primary key (source, ref_id), migration 068.
- * `now` is injected so a test can pin the timestamps.
+ * Every statement is scoped by the mirror's full primary key, (owner_id, source, ref_id) since
+ * Phase 28 (246; (source, ref_id) since 068). The service key this runs under is not scoped by row
+ * security, so the owner (the operator's account, the only one Google push serves) is named on
+ * every statement and written on every row. `now` is injected so a test can pin the timestamps.
  */
 export function createMirrorStore(
   client: MirrorTableClient,
+  ownerId: string,
   now: () => string = () => new Date().toISOString(),
 ): MirrorStore {
+  if (!ownerId) throw new Error("calendar_events: no owner to write for");
   const table = () => client.from("calendar_events");
   return {
     async saveSuccess(row: MirrorRow) {
       const at = now();
       check(
         await table().upsert(
-          { ...row, last_error: null, last_pushed_at: at, updated_at: at },
-          { onConflict: "source,ref_id" },
+          { ...row, owner_id: ownerId, last_error: null, last_pushed_at: at, updated_at: at },
+          { onConflict: "owner_id,source,ref_id" },
         ),
         "upsert",
       );
@@ -68,7 +72,7 @@ export function createMirrorStore(
       check(
         await table()
           .update({ last_error: message.slice(0, ITEM_ERROR_LIMIT), updated_at: now() })
-          .eq("source", source).eq("ref_id", refId),
+          .eq("owner_id", ownerId).eq("source", source).eq("ref_id", refId),
         "update last_error",
       );
     },
@@ -76,13 +80,13 @@ export function createMirrorStore(
       check(
         await table()
           .update({ state: "deleting", updated_at: now() })
-          .eq("source", source).eq("ref_id", refId),
+          .eq("owner_id", ownerId).eq("source", source).eq("ref_id", refId),
         "update state",
       );
     },
     async remove(source: PushSource, refId: string) {
       check(
-        await table().delete().eq("source", source).eq("ref_id", refId),
+        await table().delete().eq("owner_id", ownerId).eq("source", source).eq("ref_id", refId),
         "delete",
       );
     },

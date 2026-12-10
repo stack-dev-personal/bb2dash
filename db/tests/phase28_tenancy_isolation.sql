@@ -30,7 +30,8 @@
 --  13  deleting account A deletes every row A owns and nothing of B's
 --  14  search (249): search_files reads the caller's account (the operator's for the service role,
 --      nothing for anon); the Workspace search and attachment read read the request's account; the
---      service role can no longer search the Workspace store with no account
+--      service role can no longer search the Workspace store with no account; Google push's desired
+--      set is the operator's alone
 
 begin;
 -- The runners act as the owner for every unit (249); this one names every account itself.
@@ -708,6 +709,17 @@ begin
   v := pg_temp.t28_try('service_role', null, format(
          $q$select public.workspace_attachment_read('file', %s, 1000)$q$, v_fa));
   if v not like '42501%' then v_fail := v_fail || format('14d service role read an attachment: %s', v); end if;
+
+  -- 14e. Google push's desired set is the operator's alone (F-3)
+  insert into public.planner_events (kind, title, starts_at, ends_at, owner_id)
+  values ('event', 'push14 B', now() + interval '1 day', now() + interval '1 day 1 hour', b),
+         ('event', 'push14 op', now() + interval '1 day', now() + interval '1 day 1 hour', public.app_owner());
+  v := pg_temp.t28_val('service_role', null,
+         $q$select string_agg(title, ',' order by title) from public.calendar_push_desired() where title like 'push14%'$q$);
+  if v is distinct from 'push14 op' then v_fail := v_fail || format('14e the push''s desired set: %s', v); end if;
+  v := pg_temp.t28_try('authenticated', b, 'select count(*) from public.calendar_push_desired()');
+  if v not like '42501%' then v_fail := v_fail || format('14e B called the push''s desired set: %s', v); end if;
+  delete from public.planner_events where title like 'push14%';
 
   perform set_config('bb2dash.acting_owner', '', true);
   if cardinality(v_fail) > 0 then raise exception 'FAIL phase28 (14): %', array_to_string(v_fail, '; '); end if;

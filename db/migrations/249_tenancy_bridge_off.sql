@@ -12,8 +12,10 @@
 --       name the request, and `workspace-search` calls workspace_search_for_request and
 --       workspace_attachment_read_for_request (in this PR). Deploy and rebuild them first: section 3
 --       takes workspace_search away from the service role.
---   F-3 the `calendar-push` edge function reads and writes the operator's rows only (owner_id on
---       every calendar_events / calendar_push_runs write and read).
+--   F-3 the `calendar-push` edge function reads and writes the operator's rows only: the desired set
+--       through calendar_push_desired (section 3), owner_id on every calendar_events,
+--       calendar_push_runs and app_settings read and write; scripts/google-consent.mjs writes the
+--       operator's app_settings row only (in this PR).
 -- With the bridge on, all of 240-248 behave as before for the one account; this file is the switch.
 
 -- ---------------------------------------------------------------------------------------------
@@ -197,6 +199,22 @@ comment on function public.materials_courses() is
 revoke all on function public.materials_courses() from public, anon;
 grant execute on function public.materials_courses() to authenticated, service_role, db_test_runner;
 alter function public.materials_courses() owner to tenant_job;
+
+-- F-3. The Google push is the operator's (248). The calendar-push edge function holds the service
+-- key, under which the security-invoker view v_calendar_push_items reads every account's
+-- assignments and planner events (and joins courses by id alone). It reads the desired set through
+-- this function instead: the view's rows, for the operator only.
+create or replace function public.calendar_push_desired() returns setof public.v_calendar_push_items
+  language plpgsql stable security definer set search_path = '' as $$
+begin
+  perform private.act_for_operator();
+  return query select * from public.v_calendar_push_items;
+end $$;
+comment on function public.calendar_push_desired() is
+  'The Google push''s desired set (v_calendar_push_items) for the operator alone (249, F-3); the calendar-push edge function pages through it.';
+revoke all on function public.calendar_push_desired() from public, anon, authenticated;
+grant execute on function public.calendar_push_desired() to service_role, db_test_runner;
+alter function public.calendar_push_desired() owner to tenant_job;
 
 revoke create on schema public from tenant_job;
 
