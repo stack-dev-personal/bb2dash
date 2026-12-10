@@ -41,3 +41,20 @@ insert into auth.users (id, email, aud, role) values
   ('00000000-0000-4000-8000-0000000000f1', 'fake-student-1@test.invalid', 'authenticated', 'authenticated'),
   ('00000000-0000-4000-8000-0000000000b1', 'student-b@test.invalid', 'authenticated', 'authenticated')
 on conflict (id) do nothing;
+
+-- Phase 28's shape (tenancy contract v1 §6) for the two tables 253 reads: uuid course ids with a text code,
+-- owner_id on both, children referencing (owner_id, id). Only the columns 253 uses.
+create table if not exists public.courses (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null references auth.users (id) on delete cascade,
+  code text not null,
+  unique (owner_id, id)
+);
+create table if not exists public.assignments (
+  id text primary key,
+  owner_id uuid not null references auth.users (id) on delete cascade,
+  course_id uuid not null,
+  title text not null,
+  due_at timestamptz, due_date date, event_start timestamptz, event_end timestamptz,
+  foreign key (owner_id, course_id) references public.courses (owner_id, id)
+);
