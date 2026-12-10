@@ -27,9 +27,12 @@ answers API turns with the Messages API and the same MCP tools, meters every cal
 (`ai_usage_events`, `ai_usage_month`), and stops at the cap. Settings page `/settings/ai` ("AI provider" in
 the account menu). The router is off until `WORKSPACE_AI_ROUTER=on` (a second compose file), so Stack's
 Workspace does not change at merge. Proven on Phase 28's full local chain (second half, bridge off; the
-runner functions run as `tenant_job`); no live Anthropic call, no Deno
-run, no image build. Brief: `docs/planning/sprint-4-saas/130_PHASE30_ai_providers.md` (D-1 to D-10, what was
-not verified, the cut-over). Next: Stack's review of the page and the PR; cut-over after Phase 28's 240-249.
+runner functions run as `tenant_job`), against Phase 31's real billing (270-273), through the real SDK against
+a local Messages server, and with the key function under Deno; the full `db/tests` run matches the run
+without 260-264. A plan's model tiers bound only the app's key (an own key reaches every model). No live
+Anthropic call with a real key, no deploy, no image build (Docker Hub refused the base image here). Brief:
+`docs/planning/sprint-4-saas/130_PHASE30_ai_providers.md` (D-1 to D-11, what was not verified, the cut-over).
+Next: Stack's review of the page and the PR; cut-over after Phase 28's 240-249.
 
 ## Where the product is
 

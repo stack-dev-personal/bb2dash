@@ -61,8 +61,14 @@ Stack's instance keeps working exactly as it does now: with no row chosen, the o
   land in the same table, so Stack's own usage shows on the same page.
 * **D-8. The router is off by default** (`WORKSPACE_AI_ROUTER`), and its secrets come in a second compose file,
   so merging this changes nothing about the running Workspace until the cut-over turns it on.
-* **D-9. Model tiers follow the plan.** The router's chosen tier (Haiku, Sonnet, Opus) is clamped to the
-  highest tier the plan allows at or below it.
+* **D-9. Model tiers follow the plan for the app's key only.** On `app_key` the router's chosen tier (Haiku,
+  Sonnet, Opus) is clamped to the highest tier the plan allows at or below it, and a plan that lists no tier
+  is refused. On `byok` the owner pays, so every tier is open whatever the plan lists (Phase 31's Free plan
+  lists none and Student lists two; before this, a Student with their own key was held to two tiers while a
+  Free user was not held at all). The settings page names the plan's tiers only beside included AI.
+* **D-11. The API's address is pinned in code.** `sdkStreamer` and the `ai-key` function name
+  `https://api.anthropic.com`, so no environment value or function secret can send a user's key elsewhere
+  (`ANTHROPIC_BASE_URL` was already refused at the runner's start). Only a test passes another base URL.
 * **D-10. One owner per call, read from the claimed row, and row security on top.** No runner function takes
   an owner argument (tenancy contract v1, section 4). The three runner functions are owned by Phase 28's
   `tenant_job` (no BYPASSRLS) and act for the request's or conversation's owner first (contract v3, 4b), so
@@ -73,38 +79,59 @@ Stack's instance keeps working exactly as it does now: with no row chosen, the o
 
 ## Verified
 
-* Migrations 260-264 apply cleanly on Phase 28's full local chain with its second half and the bridge off
-  (001-249 plus Phase 27's 230, `scripts/tenancy-localdb/up.sh` from PR #150 at 21b188f).
-* `db/tests/phase30_ai_providers.sql` passes there: secrets (no ciphertext readable by any API role, one live
-  key per kind, revoke drops the ciphertext), modes (plan and allow-list gates), route (owner from the claimed
-  request, byok hands over the sealed key and logs the use, refusals), usage (list-price costing, the cap,
-  another user's month refused), and the settings view. A planted grant of the ciphertext column to
-  `authenticated` makes it fail, and so does dropping the `tenant_job` policy on `user_secrets` (the byok
-  route then finds no key), which shows the runner functions really run under row security.
-* Workspace runner: typecheck clean, vitest 1,128 of 1,128 (22 new), a clean `npm ci` from the lockfile and
-  `tsc` build load the new modules.
-* Edge function logic: `node --test supabase/functions/ai-key/handler_test.ts`, 5 of 5, with the real
-  libsodium (round trip, the owner taken from the JWT and never the body, a rejected key not stored).
-* Keygen: 4 of 4, including libsodium sealing to the generated public key and opening with the private one.
-* Web: typecheck clean; vitest 4,080 of 4,081, the one failure being `PlannerWeek.series` "All events", which
-  fails on `main` too; the token audit passes with the new files in screens-b.
-* Phase 28's `db/tests/phase28_tenancy_isolation.sql` (their head 21b188f) passes with 260-264 applied on
-  top: its generic checks (no other account's rows readable, writable or referenceable in any owned table,
-  `tenant_job` acting for one account sees only that account's rows, account deletion cascades) cover this
-  phase's tables too.
-* `db/tests/phase15_101_search_path_pin.sql` guard (c): its expected list now names this phase's four
-  user-callable definer functions on top of Phase 28's version; the list matches the local chain's catalog
-  exactly. The whole unit was not run (it needs prod's `bb_files` rows).
-* Settings screen screenshots, dark and light, four states: `/mnt/project-files/sprint-4/phase-30/preview/`.
+All on Phase 28's local chain (`scripts/tenancy-localdb/up.sh` from PR #150, head 3426ba5: 001-249 with the
+bridge off, plus Phase 27's 230), with 260-264 as `EXTRA`.
+
+* **Database.** `db/tests/phase30_ai_providers.sql` passes: secrets (no ciphertext readable by any API role,
+  one live key per kind, revoke drops the ciphertext), modes (plan and allow-list gates), route (owner from
+  the claimed request, byok hands over the sealed key with every tier and logs the use, refusals), usage
+  (list price, the cap, another user's month refused), and the settings view. Mutations caught: a grant of
+  the ciphertext column to `authenticated` (1g); dropping the `tenant_job` policy on `user_secrets` (3a, so
+  the runner functions really run under row security).
+* **Against Phase 31's real billing.** `db/tests/phase30_31_billing.sql` passes with Phase 31's 270-273 (PR
+  #149, head 72e36bc) on top: Free is byok only and every tier with an own key; Student defaults to app_key
+  with its US$ 3.00 cap and Haiku and Sonnet, refuses with `usage_limit` once US$ 3.00 is spent at list price,
+  and drops to Free (refused) when the subscription is canceled; the comped Owner gets `subscription_cli`.
+  It fails on the previous 263 (the tier bug in D-9).
+* **Every other unit.** The full `db/tests` run (Phase 28's `test.sh`) with 260-264 matches the run
+  without them unit for unit (units that need prod data fail in both), plus Phase 30's PASS. Three runner
+  units (202, 204, 206's proof) and pack 25's `runner-grants` proof pinned the runner at fourteen definer
+  functions; they now read seventeen once 263 is applied, and the PGlite test of the proof covers both.
+  `phase28_tenancy_isolation.sql` passes with 260-264 (its generic checks cover this phase's tables).
+* **The runner's database calls.** `workspace/test/phase30-localdb.test.ts` (skipped unless
+  `BB2DASH_LOCALDB_URL` is set) runs `createAiRpc` and `createAiRouter` as `workspace_runner` with the real
+  function signatures: byok opens a real sealed box and records 7,000 micro-dollars for 1,000 + 500 Sonnet
+  tokens; the operator's CLI cost is recorded; app_key clamps tiers and refuses once spent; a 401 marks the
+  key invalid and the next request is refused; a request another runner holds gets no route; the key is in
+  no log line. One transaction, rolled back.
+* **The API path through the real SDK.** `workspace/test/phase30-mock-api.test.ts`: `@anthropic-ai/sdk`
+  1.19.0 over HTTP to a local server speaking the Messages event stream: text deltas, usage summed by the
+  SDK, the tool loop with tool results sent back, 401 and 403 (key refused), 429 (`usage_limit`), an error
+  event mid-stream, Haiku planning turns with thinking off. The tool host runs over a real MCP stdio child
+  (allow-list, text results, an error result, an image part left out). Found: SDK 1.x sends an API key as
+  `Authorization: Bearer`, not `x-api-key`.
+* **Workspace runner overall.** Typecheck clean (src and tests); vitest 1,144 of 1,144; coverage 93 % of
+  lines (bar 80 %): `ai-route.ts` 94 %, `anthropic-api.ts` 90 %, `mcp-tools.ts` 93 %, `sealed.ts` 93 %.
+* **The `ai-key` function under Deno** (2.9.9, installed from npm): `deno check` clean; the 5 handler tests
+  pass under `deno test` (with `npm:libsodium-wrappers@0.8.4`, as `index.ts` imports it) and under `node
+  --test`. `index.ts` booted under `deno run` against a stand-in for Supabase's auth and PostgREST: OPTIONS,
+  405, bad JSON 400, no JWT and an unknown JWT 401, and a fake key refused by Anthropic 422 with nothing
+  stored.
+* **Keygen** 4 of 4. **Web**: typecheck clean; vitest passes except `PlannerWeek.series` "All events",
+  which fails on `main` too; the token audit passes.
+* `db/tests/phase15_101_search_path_pin.sql` guard (c) names this phase's four user-callable definer
+  functions; the list matches the local catalog. The whole unit needs prod's `bb_files` rows.
+* Settings screen, dark and light, four states (student, own key on Free, rejected key, operator):
+  `/mnt/project-files/sprint-4/phase-30/preview/`, refreshed after the D-9 label change.
 
 ## Not verified
 
-* No live call to Anthropic with a real key (no key in this session, and none should be).
-* The edge function has not run under Deno or been deployed (Deno could not be installed here).
-* The Docker image was not built: the sandbox blocks apt and npm inside `docker build`. The runner stage's
-  steps (`npm ci`, `tsc`) were run on the host instead.
-* Against Phase 31's real `billing_entitlements()`; tested with a stub only.
-* Coverage was not measured against the 80 % bar.
+* No call with a real key, to Anthropic or through the deployed function (no key in this session, and none
+  should be). A fake key did reach Anthropic once from the local boot and was refused, as expected.
+* The `ai-key` function was not deployed, and the store path (valid or unverified key) ran only in the
+  handler tests, not through the booted function (that needs a working key).
+* The Docker image was not built: apt and npm are blocked inside `docker build` here, and on the retry Docker
+  Hub refused the base image (429). The runner stage's steps (`npm ci`, `tsc`) were run on the host.
 
 ## Cut-over (Stack's word, after Phase 28's 240-249)
 
