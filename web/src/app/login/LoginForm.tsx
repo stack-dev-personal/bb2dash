@@ -9,10 +9,9 @@ import tokens from '@/styles/tokens.module.css';
 import styles from './Login.module.css';
 
 /**
- * Email + password sign-in. There is ONE user and NO signup path anywhere in
- * this app — no "create account", no magic link, no OAuth. Adding one would
- * contradict the security punch list; if a second user is ever needed, the
- * owner creates them in the Supabase dashboard.
+ * Email + password sign-in. No magic link, no OAuth. Accounts come from the owner or, where
+ * NEXT_PUBLIC_SIGNUP_ENABLED is "1", from /signup by invite (Phase 29), which the database's
+ * auth.users trigger gates (@syr.edu and an unused invite code, migration 240).
  */
 export function LoginForm() {
   const router = useRouter();

@@ -102,6 +102,7 @@ const CLUSTER_MAP: ClusterMap = [
   ['web/src/app/global-error.tsx', 'foundation'],
   ['web/src/app/NotFound.module.css', 'foundation'],
   ['web/src/app/login/', 'foundation'],
+  ['web/src/app/signup/', 'foundation'],
   ['web/src/app/privacy/', 'foundation'],
   ['web/src/app/terms/', 'foundation'],
   ['web/src/styles/tokens.module.css', 'foundation'],
@@ -138,6 +139,11 @@ const CLUSTER_MAP: ClusterMap = [
   ['web/src/components/grades/', 'screens-b'],
   ['web/src/components/materials/', 'screens-b'],
   ['web/src/components/workspace/', 'screens-b'],
+  // Phase 29 (sprint 4): onboarding, Connections and the calendar feed route.
+  ['web/src/app/(app)/onboarding/', 'screens-b'],
+  ['web/src/app/(app)/settings/', 'screens-b'],
+  ['web/src/app/api/', 'screens-b'],
+  ['web/src/components/connections/', 'screens-b'],
 ];
 
 /** The path's cluster, or why it has none. */

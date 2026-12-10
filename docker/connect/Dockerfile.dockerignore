@@ -1,0 +1,13 @@
+# The connect image's build context is the repo root (docker/connect/Dockerfile, Phase 29). BuildKit reads
+# this file, and not the root .dockerignore, because it sits beside that Dockerfile under the Dockerfile's
+# own name. An allow-list: the worker's package and the crawler. Every node_modules, dist and coverage
+# folder and every .env file stay out, so nothing host-built and nothing secret reaches a layer.
+*
+!docker/connect/
+!connect/
+!ingest/bb_crawler.js
+**/node_modules
+**/dist
+**/coverage
+**/.env
+**/.env.*

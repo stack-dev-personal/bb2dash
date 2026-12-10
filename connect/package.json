@@ -1,0 +1,29 @@
+{
+  "name": "bb2dash-connect",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Phase 29: the Blackboard sign-in worker for a tenant. Drives Microsoft's sign-in page with the tenant's own credentials and relays the MFA step (number match or code) to the app; the student completes the second factor. No LLM in the path.",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run --coverage"
+  },
+  "dependencies": {
+    "libsodium-wrappers": "0.8.4",
+    "pg": "8.23.0",
+    "playwright": "1.63.0"
+  },
+  "devDependencies": {
+    "@types/libsodium-wrappers": "0.8.2",
+    "@types/node": "24.9.2",
+    "@types/pg": "8.23.1",
+    "@vitest/coverage-v8": "5.0.1",
+    "typescript": "5.9.3",
+    "vite": "8.3.2",
+    "vitest": "5.0.1"
+  }
+}

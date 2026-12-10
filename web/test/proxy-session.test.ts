@@ -103,6 +103,23 @@ describe('updateSession', () => {
     expect(res.headers.get('location')).toBeNull();
   });
 
+  it('lets a calendar app fetch the feed without a session (Phase 29), and nothing else under /api', async () => {
+    const feed = await run('/api/calendar/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.ics');
+    expect(feed.status).toBe(200);
+    expect(feed.headers.get('location')).toBeNull();
+    const other = await run('/api/calendarx');
+    expect(other.status).toBe(307);
+  });
+
+  it('lets a visitor reach /signup (Phase 29), and sends a signed-in one home from it', async () => {
+    const out = await run('/signup');
+    expect(out.status).toBe(200);
+    user = { id: 'u-1' };
+    const signedIn = await run('/signup');
+    expect(signedIn.status).toBe(307);
+    expect(signedIn.headers.get('location')).toBe('https://bb2dash.test/');
+  });
+
   it('adds no cookies of its own when nothing was rotated', async () => {
     rotate = false;
     const res = await run('/planner');

@@ -4,7 +4,11 @@ import type { Database } from './database.types';
 import { isSupabaseConfigured, supabaseAnonKey, supabaseUrl } from './env';
 
 /** Paths that render without a session. Everything else is guarded. */
-const PUBLIC_PATHS = ['/login', '/privacy', '/terms'];
+// `/api/calendar`: a calendar app fetching a student's feed has no session; the secret link is the
+// credential (Phase 29, migration 253).
+// `/signup`: sign-up by invite (Phase 29); the page 404s unless NEXT_PUBLIC_SIGNUP_ENABLED is "1", and the
+// database's auth.users trigger (240) is the gate either way.
+const PUBLIC_PATHS = ['/login', '/signup', '/privacy', '/terms', '/api/calendar'];
 
 function isPublicPath(pathname: string): boolean {
   return PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));
@@ -75,7 +79,7 @@ export async function updateSession(request: NextRequest): Promise<NextResponse>
     return carryCookies(response, NextResponse.redirect(url));
   }
 
-  if (user && pathname === '/login') {
+  if (user && (pathname === '/login' || pathname === '/signup')) {
     const url = request.nextUrl.clone();
     url.pathname = '/';
     url.search = '';

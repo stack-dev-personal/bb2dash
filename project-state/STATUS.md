@@ -16,6 +16,52 @@
 > the six-step acceptance script on 2026-09-16). Phase 9 merged 2026-09-15 (PR #10), Phase 8
 > 2026-09-14 (PR #8). Convention: see root `CLAUDE.md`.
 
+## Sprint 4, Phase 29 (connections, credential vault, first run), 2026-12-10: built on a branch, NOT merged, NOT applied
+
+Branch `claude/project-thread-yg62ut`, draft PR #151. Nothing is on prod: migrations 250 to 254 were proved only
+on a throwaway local copy of the whole chain (the Nov 30 to Dec 13 freeze holds, and tenancy, Phase 28, must land
+first). Design `docs/planning/sprint-4-saas/129_PHASE29_DESIGN_credential-vault.md`, approved by Stack 2026-12-10
+(Q1-Q5 all defaults).
+
+* **What it does.** A student types their NetID and password once; the page seals them (libsodium
+  `crypto_box_seal`) to the sign-in worker's public key before sending, so nothing in Supabase or Vercel can
+  decrypt them. The ciphertext lives in Phase 30's `user_secrets` (260). The `connect` worker (login role
+  `connect_runner`, no table grants) claims a sign-in job, opens the box, drives Microsoft's sign-in in that
+  student's own Chromium profile and relays the second factor through `bb_login_jobs`: the number to match
+  (Authenticator or the Outlook app) shows on the page, or a six-digit code box. Stored passwords are on only for
+  accounts on `bb_connect_allowlist` (Stack, the seeded fake student) until SU ITS approves in writing.
+  Auto-deleted at term end plus 14 days or 120 days unused; Disconnect revokes and wipes the profile.
+* **A student's crawl (254).** `bb_ingest_request()` queues a sync for the caller (needs a connected Blackboard and
+  an active term). The `connect` worker claims only non-operator syncs (the `sync` container stays Stack's, 247),
+  registers the run first, crawls with `ingest/bb_crawler.js` in the student's own signed-in profile (their
+  Blackboard user id from users/me, their term's name and dates), and the rows land as that student through
+  `bb_raw_put` (244). Its four account-reading functions are owned by `tenant_job` and act for the request's owner
+  (contract v3 §4b). A lapsed session fails the sync as `signin_needed` and asks the student to sign in again; a
+  claim older than 30 minutes is failed by `connect_ingest_sweep`.
+* **First run.** `/signup` by invite (only where `NEXT_PUBLIC_SIGNUP_ENABLED=1`; the auth.users trigger of 240 is
+  the gate: @syr.edu and an unused code). Today sends a non-operator account whose `profiles.onboarding_state` is
+  not `complete` to `/onboarding`; the wizard's last step queues and follows the first sync, then marks setup
+  complete ("Skip setup" does too). Term, AI and Plan steps are still placeholders for Phases 27, 30 and 31.
+* **Calendar.** A private `.ics` link per student (`/api/calendar/<token>.ics`); only the token's SHA-256 is stored.
+* **Container.** `connect` in `compose.yaml` behind profile `connect`: own network and volume (`connect-net`,
+  `connect-profiles`), no port, secrets `connect_runner_db_url`, `bb_cred_private_key`, `supabase_publishable_key`.
+  Key setup: `node scripts/ai-box-keygen.mjs --id bb-v1 --out <SECRETS_DIR>/bb_cred_private_key`, then
+  `node scripts/connect-key-sql.mjs --file <same> --id bb-v1` prints the `bb_credential_keys` row to run.
+* **Verified.** `scripts/phase29-localdb.sh` replays the whole chain in `supabase/postgres:17.6.1.054` (Phase 28's
+  `up.sh`, 230, 240-249, 260) and applies 250-254: `phase29_connect`, `phase29_calendar`, `phase29_ingest` PASS, and
+  a planted failing assert fails; Phase 28's isolation suite passes with Phase 29's functions on its reviewed list
+  (Phase 28's commit 26bde69). `connect` 43 tests, two of them end to end on that chain (sign-in with real
+  Chromium against a mock Microsoft site, canary password found in no table, log or profile file; a student crawl
+  whose row lands as the student while the operator's queued sync is left alone). The image builds and the
+  container starts against the local chain with file secrets. Web: 4083 of 4084 (the `PlannerWeek.series` "All
+  events" failure predates this branch), eslint and tsc clean, `next build` lists `/signup` and `/onboarding`.
+* **Not verified.** The Entra selectors against SU's real page (three are guesses, `connect/src/entra.ts`); the
+  first real sign-in is Stack's own, never a student's. A real crawl for a second account (needs a real second
+  Blackboard account, which we will not use). `database.types.ts` not regenerated. The terms page still says
+  there is no sign-up (Stack's wording to change). `connect` has open egress like `sync`; an allow-list is a follow-up.
+* **Next.** Stack's own first sign-in through `connect` to record which Entra pages appear; the "sign in in a
+  window" path for users not on the allow-list; merge order with #148/#150/#152 at the post-finals cut-over.
+
 ## Where the product is
 
 **Backend foundation complete and live; GUI v1 deployed; retrieval polished; course page rebuilt Classroom-style (Phase 8); sync loop live (Phase 9); gradebook mirrored and shown as Blackboard's numbers, submissions catalogued, staged uploads (Phase 10a); planner week grid, Google Calendar push and announcements bell (Phase 11); planner events created in bb2dash and pushed to Google (Phase 11b); grade model on the Grades screens (Phase 10b), since Phase 12b one deterministic "graded so far" figure per course (10b's what-if and target solver removed).**

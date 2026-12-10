@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { Suspense } from 'react';
+import { signupEnabled } from '@/lib/signup';
 import { LoginForm } from './LoginForm';
 import styles from './Login.module.css';
 
@@ -26,9 +27,15 @@ export default function LoginPage() {
           <LoginForm />
         </Suspense>
 
-        <p className={styles.foot}>
-          Single-user hub — accounts are provisioned by the owner, so there is no sign-up.
-        </p>
+        {signupEnabled() ? (
+          <p className={styles.foot}>
+            Have an invite? <a href="/signup">Create your account</a>.
+          </p>
+        ) : (
+          <p className={styles.foot}>
+            Single-user hub — accounts are provisioned by the owner, so there is no sign-up.
+          </p>
+        )}
       </div>
     </main>
   );
