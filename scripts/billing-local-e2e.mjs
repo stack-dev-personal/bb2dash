@@ -102,7 +102,18 @@ function step(name) {
 
 try {
   await q("begin");
-  await q("insert into auth.users (id, email) values ($1, 'a@e2e.test'), ($2, 'b@e2e.test')", [A, B]);
+  // Phase 28's sign-up gate (240), when present: bridge off in this transaction, @syr.edu, a test invite.
+  const gated = (await q("select to_regclass('public.tenancy_settings') is not null as g"))[0].g;
+  if (gated) {
+    await q('update public.tenancy_settings set single_tenant_bridge = false where id');
+    await q("insert into public.invite_codes (code, max_uses, note) values ('PHASE31ETOE', 2, 'billing-local-e2e')");
+    await q(
+      "insert into auth.users (id, email, raw_user_meta_data) values ($1, 'p31.e2e.a@syr.edu', '{\"invite_code\":\"PHASE31ETOE\"}'), ($2, 'p31.e2e.b@syr.edu', '{\"invite_code\":\"PHASE31ETOE\"}')",
+      [A, B],
+    );
+  } else {
+    await q("insert into auth.users (id, email) values ($1, 'p31.e2e.a@syr.edu'), ($2, 'p31.e2e.b@syr.edu')", [A, B]);
+  }
   await q("set local role service_role");
 
   assert.equal((await entitlements(A)).plan_id, "free");

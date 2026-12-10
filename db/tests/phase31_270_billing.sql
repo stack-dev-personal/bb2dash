@@ -3,7 +3,7 @@
 --
 -- WHERE IT RUNS. It inserts into auth.users, which the prod runner role (db_test_runner) cannot do, so it
 -- runs as `postgres` on a local or branch database that holds 270-272: Phase 28's local container
--- (scripts/tenancy-localdb.sh), or the scratch Postgres the brief's verification section describes.
+-- (scripts/tenancy-localdb/up.sh with EXTRA="db/migrations/27*.sql"), or the scratch Postgres the brief's verification section describes.
 --   psql "$LOCAL_DB_URL" -v ON_ERROR_STOP=1 -f db/tests/phase31_270_billing.sql
 -- Ends with rollback; nothing survives.
 --
@@ -25,9 +25,22 @@
 
 begin;
 
-insert into auth.users (id, email) values
-  ('00000000-0000-4000-8000-00000000000a', 'a@example.test'),
-  ('00000000-0000-4000-8000-00000000000b', 'b@example.test');
+-- Two accounts. On a database with Phase 28's 240 the sign-up gate applies: the single-tenant bridge is
+-- turned off inside this transaction, the emails are @syr.edu, and each account redeems a test invite.
+do $$
+begin
+  if to_regclass('public.tenancy_settings') is not null then
+    update public.tenancy_settings set single_tenant_bridge = false where id;
+    insert into public.invite_codes (code, max_uses, note) values ('PHASE31TEST', 2, 'db/tests/phase31_270_billing.sql');
+    execute $i$insert into auth.users (id, email, raw_user_meta_data) values
+      ('00000000-0000-4000-8000-00000000000a', 'p31.a@syr.edu', '{"invite_code":"PHASE31TEST"}'),
+      ('00000000-0000-4000-8000-00000000000b', 'p31.b@syr.edu', '{"invite_code":"PHASE31TEST"}')$i$;
+  else
+    insert into auth.users (id, email) values
+      ('00000000-0000-4000-8000-00000000000a', 'p31.a@syr.edu'),
+      ('00000000-0000-4000-8000-00000000000b', 'p31.b@syr.edu');
+  end if;
+end $$;
 
 -- ---------------------------------------------------------------- T1, T2 as A
 set local role authenticated;
@@ -224,8 +237,8 @@ begin
     'subscription', jsonb_build_object('id', 'sub_ghost', 'status', 'active', 'price_lookup_key', 'bb2dash_plus_monthly')));
   if r ->> 'outcome' <> 'error' then raise exception 'T14: ghost owner %', r; end if;
 
-  if (select count(*) from public.billing_events) <> 10 then
-    raise exception 'T6: expected 10 recorded events, got %', (select count(*) from public.billing_events);
+  if (select count(*) from public.billing_events where provider_event_id = any(array['evt_fake_1','evt_fake_2','evt_fake_3','evt_fake_4','evt_fake_5','evt_fake_6','evt_fake_7','evt_fake_old','evt_bbb_1','evt_ghost'])) <> 10 then
+    raise exception 'T6: expected 10 recorded events, got %', (select count(*) from public.billing_events where provider_event_id = any(array['evt_fake_1','evt_fake_2','evt_fake_3','evt_fake_4','evt_fake_5','evt_fake_6','evt_fake_7','evt_fake_old','evt_bbb_1','evt_ghost']));
   end if;
 end $$;
 
