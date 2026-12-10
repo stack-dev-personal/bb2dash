@@ -1,0 +1,35 @@
+# bb2dash :: docker/workspace/compose.ai-router.yaml
+# Phase 30 (AI provider layer): the opt-in second file that turns on the per-owner AI router in both
+# Workspace runners. Without it nothing changes: the runner answers every request through the
+# `claude -p` CLI on Stack's subscription, as before.
+#
+#   docker compose -f compose.yaml -f docker/workspace/compose.ai-router.yaml up -d --build workspace
+#   docker compose -f compose.yaml -f docker/workspace/compose.ai-router.yaml up -d workspace-2
+#
+# (each alone, by name, never during a turn; AGENTS.md). Before the first start, in SECRETS_DIR:
+#   * workspace_ai_box_keys: `node scripts/ai-box-keygen.mjs --id ai-v1 --out <SECRETS_DIR>/workspace_ai_box_keys`;
+#     its two printed lines go to the `ai-key` edge function's secrets.
+#   * anthropic_app_api_key: the app's own Anthropic API key (Console, a workspace with a spend limit),
+#     for owners in mode 'app_key'. One line, no quotes. Never the Claude subscription token.
+# Both are files, read at their fixed paths (workspace/src/config.ts PATHS); no variable names them,
+# and ANTHROPIC_API_KEY stays refused in the runner's environment. Egress already lets
+# api.anthropic.com through on port 3128, so the API path needs no firewall change.
+services:
+  workspace:
+    environment:
+      WORKSPACE_AI_ROUTER: "on"
+    secrets:
+      - workspace_ai_box_keys
+      - anthropic_app_api_key
+  workspace-2:
+    environment:
+      WORKSPACE_AI_ROUTER: "on"
+    secrets:
+      - workspace_ai_box_keys
+      - anthropic_app_api_key
+
+secrets:
+  workspace_ai_box_keys:
+    file: ${SECRETS_DIR:-./secrets}/workspace_ai_box_keys
+  anthropic_app_api_key:
+    file: ${SECRETS_DIR:-./secrets}/anthropic_app_api_key
