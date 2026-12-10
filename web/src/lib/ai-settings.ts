@@ -1,5 +1,5 @@
 /**
- * bb2dash — the AI provider settings (Phase 30), the pure half.
+ * bb2dash: the AI provider settings (Phase 30), the pure half.
  *
  * `ai_settings_view()` (migration 264) returns one jsonb for the signed-in user:
  * the mode their Workspace answers run under, the modes their plan lets them

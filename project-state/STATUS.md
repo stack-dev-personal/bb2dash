@@ -16,6 +16,20 @@
 > the six-step acceptance script on 2026-09-16). Phase 9 merged 2026-09-15 (PR #10), Phase 8
 > 2026-09-14 (PR #8). Convention: see root `CLAUDE.md`.
 
+## Phase 30: AI provider setup per user (260-264), 2026-12-10: built on a branch, NOT applied to prod
+
+Each account picks how its Workspace assistant is paid for: its own Anthropic API key (`byok`), the app's key
+up to the plan's monthly cap (`app_key`, the cap from Phase 31's `billing_entitlements()`), or, for Stack
+alone, his Claude subscription through `claude -p` as today (`subscription_cli`, an allow-list in the
+database). Keys are sealed with libsodium to the Workspace runner's public key (the scheme Phase 29 shares for
+Blackboard passwords), checked once against Anthropic before they are stored, and never shown again. The runner
+answers API turns with the Messages API and the same MCP tools, meters every call in micro-dollars
+(`ai_usage_events`, `ai_usage_month`), and stops at the cap. Settings page `/settings/ai` ("AI provider" in
+the account menu). The router is off until `WORKSPACE_AI_ROUTER=on` (a second compose file), so Stack's
+Workspace does not change at merge. Proven on Phase 28's full local chain; no live Anthropic call, no Deno
+run, no image build. Brief: `docs/planning/sprint-4-saas/130_PHASE30_ai_providers.md` (D-1 to D-10, what was
+not verified, the cut-over). Next: Stack's review of the page and the PR; cut-over after Phase 28's 240-249.
+
 ## Where the product is
 
 **Backend foundation complete and live; GUI v1 deployed; retrieval polished; course page rebuilt Classroom-style (Phase 8); sync loop live (Phase 9); gradebook mirrored and shown as Blackboard's numbers, submissions catalogued, staged uploads (Phase 10a); planner week grid, Google Calendar push and announcements bell (Phase 11); planner events created in bb2dash and pushed to Google (Phase 11b); grade model on the Grades screens (Phase 10b), since Phase 12b one deterministic "graded so far" figure per course (10b's what-if and target solver removed).**

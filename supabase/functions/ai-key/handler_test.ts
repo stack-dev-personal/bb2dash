@@ -1,4 +1,4 @@
-// bb2dash :: ai-key — tests
+// bb2dash :: ai-key: tests
 //
 //   node --test supabase/functions/ai-key/handler_test.ts      (Node 22+; no Deno here)
 //

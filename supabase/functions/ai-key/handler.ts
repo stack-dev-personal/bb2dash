@@ -1,4 +1,4 @@
-// bb2dash :: edge function `ai-key` — the logic, free of Deno so `node --test` runs it.
+// bb2dash :: edge function `ai-key`: the logic, free of Deno so `node --test` runs it.
 //
 // Phase 30. A signed-in user saves their own Anthropic API key ("bring your own key"):
 //

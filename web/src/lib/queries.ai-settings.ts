@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * bb2dash — the AI provider settings (Phase 30), the database half.
+ * bb2dash: the AI provider settings (Phase 30), the database half.
  *
  *   read    ai_settings_view()              (264)  the caller's own facts, never the key
  *   pick    ai_settings_set_mode(p_mode)    (261)  refuses a mode the plan or the key does not allow
