@@ -28,6 +28,9 @@
 --      helpers take the owner from the job row and clear it for an unknown id; the sync runner
 --      (the operator's) never claims B's sync nor lists B's files; the tick runs once per account
 --  13  deleting account A deletes every row A owns and nothing of B's
+--  14  search (249): search_files reads the caller's account (the operator's for the service role,
+--      nothing for anon); the Workspace search and attachment read read the request's account; the
+--      service role can no longer search the Workspace store with no account
 
 begin;
 -- The runners act as the owner for every unit (249); this one names every account itself.
@@ -461,14 +464,15 @@ begin
      and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute'))
      and p.proname <> all (array['app_owner', 'bb_raw_put', 'calendar_push_now', 'inbox_accept_question',
                                  'workspace_ask_with', 'workspace_document_delete', 'workspace_upload_register',
-                                 'workspace_upload_retry',
+                                 'workspace_upload_retry', 'search_files', 'materials_text', 'materials_courses',
                                  'ai_settings_set_mode', 'ai_settings_view', 'ai_usage_month', 'user_secret_revoke']);
   if v is not null then
     v_fail := v_fail || format('unreviewed definer functions reachable by users: %s', v);
   end if;
   select string_agg(x, ', ') into v
     from unnest(array['app_owner', 'bb_raw_put', 'calendar_push_now', 'inbox_accept_question', 'workspace_ask_with',
-                      'workspace_document_delete', 'workspace_upload_register', 'workspace_upload_retry']) x
+                      'workspace_document_delete', 'workspace_upload_register', 'workspace_upload_retry',
+                      'search_files', 'materials_text', 'materials_courses']) x
    where not exists (select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = x
                        and p.prosecdef and has_function_privilege('authenticated', p.oid, 'execute'));
   if v is not null then
@@ -617,6 +621,96 @@ begin
   delete from public.agent_requests where id = v_req;
   perform set_config('bb2dash.acting_owner', '', true);
   if cardinality(v_fail) > 0 then raise exception 'FAIL phase28 (12): %', array_to_string(v_fail, '; '); end if;
+end $$;
+
+-- ------------------------------------------------------------------------------------------
+-- 14. search reads one account (249)
+-- ------------------------------------------------------------------------------------------
+do $$
+declare
+  a uuid := 'a28a0000-0000-4000-8000-00000000000a';
+  b uuid := 'a28a0000-0000-4000-8000-00000000000b';
+  v text; v_fail text[] := '{}'; v_fa bigint; v_fb bigint; v_conv uuid; v_wreq bigint;
+  c_emb constant text := 'array_fill(0.01::real, array[384])::extensions.vector';
+begin
+  perform set_config('bb2dash.acting_owner', '', true);
+  insert into public.bb_files (file_name, source_url, bb_course_id, owner_id)
+  values ('a14.pdf', 'https://blackboard.syracuse.edu/bbcswebdav/t14/a.pdf', 'T14.101.M001.FALL26', a) returning id into v_fa;
+  insert into public.bb_files (file_name, source_url, bb_course_id, owner_id)
+  values ('b14.pdf', 'https://blackboard.syracuse.edu/bbcswebdav/t14/b.pdf', 'T14.101.M001.FALL26', b) returning id into v_fb;
+  insert into public.bb_file_text (file_id, unit_kind, unit_no, text, owner_id)
+  values (v_fa, 'page', 1, 'zebrafish habitat notes for A', a), (v_fb, 'page', 1, 'zebrafish habitat notes for B', b);
+  insert into public.bb_text_embeddings (text_id, part_no, model, embedding, owner_id)
+  select t.id, 1, 'gte-small', array_fill(0.01::real, array[384])::extensions.vector, t.owner_id
+    from public.bb_file_text t where t.file_id in (v_fa, v_fb);
+
+  -- 14a. a signed-in caller finds its own file and never the other account's, in every mode
+  v := pg_temp.t28_val('authenticated', b, format(
+         $q$select string_agg(r->>'file_id', ',') from public.search_files('fts', 'zebrafish') r$q$));
+  if v is distinct from v_fb::text then v_fail := v_fail || format('14a fts as B: %s', v); end if;
+  v := pg_temp.t28_val('authenticated', a, format(
+         $q$select string_agg(distinct r->>'file_id', ',') from public.search_files('hybrid', 'zebrafish', %s) r$q$, c_emb));
+  if v is distinct from v_fa::text then v_fail := v_fail || format('14a hybrid as A: %s', v); end if;
+  v := pg_temp.t28_val('authenticated', b, format(
+         $q$select string_agg(distinct r->>'file_id', ',') from public.search_files('vector', null, %s) r
+             where (r->>'file_id')::bigint in (%s, %s)$q$, c_emb, v_fa, v_fb));
+  if v is distinct from v_fb::text then v_fail := v_fail || format('14a vector as B: %s', v); end if;
+  -- 14b. the service role reads the operator's files only; anon is refused
+  v := pg_temp.t28_val('service_role', null, format(
+         $q$select count(*) from public.search_files('hybrid', 'zebrafish', %s) r
+             where (r->>'file_id')::bigint in (%s, %s)$q$, c_emb, v_fa, v_fb));
+  if v <> '0' then v_fail := v_fail || format('14b service role found A''s or B''s file: %s', v); end if;
+  v := pg_temp.t28_try('anon', null, $q$select count(*) from public.search_files('fts', 'zebrafish')$q$);
+  if v not like '42501%' then v_fail := v_fail || format('14b anon: %s', v); end if;
+
+  -- 14b2. the materials server's point reads: the same rule
+  v := pg_temp.t28_val('authenticated', b, format($q$select count(*) from public.materials_text(%s)$q$,
+         (select id from public.bb_file_text where file_id = v_fa)));
+  if v <> '0' then v_fail := v_fail || format('14b2 B read A''s text unit: %s', v); end if;
+  v := pg_temp.t28_val('authenticated', b, format($q$select (r->'bb_files'->>'id') from public.materials_text(%s) r$q$,
+         (select id from public.bb_file_text where file_id = v_fb)));
+  if v is distinct from v_fb::text then v_fail := v_fail || format('14b2 B did not read its own unit: %s', v); end if;
+  v := pg_temp.t28_val('service_role', null, format($q$select count(*) from public.materials_text(%s)$q$,
+         (select id from public.bb_file_text where file_id = v_fb)));
+  if v <> '0' then v_fail := v_fail || format('14b2 service role read B''s text unit: %s', v); end if;
+  v := pg_temp.t28_val('authenticated', b, $q$select string_agg(r->>'id', ',') from public.materials_courses() r$q$);
+  if v is distinct from (select string_agg(id, ',' order by id) from public.courses where owner_id = b) then
+    v_fail := v_fail || format('14b2 B''s course list: %s', v);
+  end if;
+  v := pg_temp.t28_val('service_role', null, format($q$select count(*) from public.materials_courses() r
+         where r->>'id' in (select id from public.courses where owner_id in (%L, %L))
+           and not exists (select 1 from public.courses o where o.id = r->>'id' and o.owner_id = public.app_owner())$q$, a, b));
+  if v <> '0' then v_fail := v_fail || format('14b2 service role listed A''s or B''s courses: %s', v); end if;
+
+  -- 14c. the Workspace search and attachment read read the request's account
+  insert into public.workspace_conversations (title, owner_id) values ('chat 14', b) returning id into v_conv;
+  v := pg_temp.t28_try('authenticated', b, format($q$select public.workspace_ask_with(%L, 'zebrafish?', '{}')$q$, v_conv));
+  select id into v_wreq from public.workspace_requests where conversation_id = v_conv;
+  if v_wreq is null then v_fail := v_fail || format('14c B could not ask: %s', v); end if;
+  v := pg_temp.t28_val('service_role', null, format(
+         $q$select string_agg(distinct file_id::text, ',') from public.workspace_search_for_request(%s, 'zebrafish', %s, array['material'])
+             where file_id in (%s, %s)$q$, v_wreq, c_emb, v_fa, v_fb));
+  if v is distinct from v_fb::text then v_fail := v_fail || format('14c Workspace search for B''s request: %s', v); end if;
+  v := pg_temp.t28_val('service_role', null, format(
+         $q$select public.workspace_attachment_read_for_request(%s, 'file', %s, 1000) ->> 'state'$q$, v_wreq, v_fa));
+  if v is distinct from 'missing' then v_fail := v_fail || format('14c B''s request read A''s file: %s', v); end if;
+  v := pg_temp.t28_val('service_role', null, format(
+         $q$select public.workspace_attachment_read_for_request(%s, 'file', %s, 1000) ->> 'units_total'$q$, v_wreq, v_fb));
+  if v is distinct from '1' then v_fail := v_fail || format('14c B''s request did not read B''s file: %s', v); end if;
+  v := pg_temp.t28_val('service_role', null, format(
+         $q$select count(*) from public.workspace_search_for_request(-1, 'zebrafish', %s, array['material'])
+             where file_id in (%s, %s)$q$, c_emb, v_fa, v_fb));
+  if v <> '0' then v_fail := v_fail || format('14c an unknown request found files: %s', v); end if;
+  -- 14d. no account, no Workspace search
+  v := pg_temp.t28_try('service_role', null, format(
+         $q$select count(*) from public.workspace_search('zebrafish', %s)$q$, c_emb));
+  if v not like '42501%' then v_fail := v_fail || format('14d service role searched the Workspace store: %s', v); end if;
+  v := pg_temp.t28_try('service_role', null, format(
+         $q$select public.workspace_attachment_read('file', %s, 1000)$q$, v_fa));
+  if v not like '42501%' then v_fail := v_fail || format('14d service role read an attachment: %s', v); end if;
+
+  perform set_config('bb2dash.acting_owner', '', true);
+  if cardinality(v_fail) > 0 then raise exception 'FAIL phase28 (14): %', array_to_string(v_fail, '; '); end if;
 end $$;
 
 -- ------------------------------------------------------------------------------------------

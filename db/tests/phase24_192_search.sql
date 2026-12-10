@@ -124,10 +124,16 @@ begin
   if v_got is not null then
     v_fail := v_fail || format('executable beyond service_role: %s', v_got);
   end if;
+  -- Phase 28 (249): the service role reaches workspace_search and workspace_attachment_read only
+  -- through their twins that act for a Workspace request's account (*_for_request).
   select string_agg(g.fn, ', ') into v_got
     from unnest(v_fns) as g(fn)
-   where not has_function_privilege('service_role', g.fn, 'execute')
-      or not has_function_privilege('db_test_runner', g.fn, 'execute');
+   where not has_function_privilege('db_test_runner', g.fn, 'execute')
+      or (g.fn = v_fns[1] and not has_function_privilege('service_role', g.fn, 'execute'))
+      or (g.fn = v_fns[2] and not has_function_privilege('service_role',
+            'public.workspace_search_for_request(bigint, text, extensions.vector, text[], text[], integer, double precision, text)', 'execute'))
+      or (g.fn = v_fns[3] and not has_function_privilege('service_role',
+            'public.workspace_attachment_read_for_request(bigint, text, bigint, integer)', 'execute'));
   if v_got is not null then
     v_fail := v_fail || format('service_role or db_test_runner cannot execute %s', v_got);
   end if;

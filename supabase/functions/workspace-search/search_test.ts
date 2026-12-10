@@ -62,15 +62,16 @@ test("the query is cut to 2,000 characters before it is embedded and sent", asyn
   assert.equal((out.body as { q: string }).q.length, MAX_QUERY_CHARS);
 });
 
-test("the caller's bearer is forwarded to the rpc, and the call is workspace_search", async () => {
+test("the caller's bearer is forwarded to the rpc, and the call is workspace_search_for_request (249)", async () => {
   const f = fakeFetch({ status: 200, body: [] });
   await run(fixture.body, f, { authorization: BEARER, apikey: "caller-apikey" });
   const call = f.calls[0]!;
-  assert.equal(call.url, "https://example.supabase.co/rest/v1/rpc/workspace_search");
+  assert.equal(call.url, "https://example.supabase.co/rest/v1/rpc/workspace_search_for_request");
   const headers = call.init.headers as Record<string, string>;
   assert.equal(headers.Authorization, BEARER);
   assert.equal(headers.apikey, "caller-apikey");
   assert.deepEqual(call.body, {
+    p_request_id: 5001,
     p_q: "membrane transport",
     p_query_embedding: JSON.stringify(VECTOR),
     p_kinds: ["material", "upload", "memory"],
@@ -151,4 +152,30 @@ test("an embedder that throws is 500 and sends nothing", async () => {
   });
   assert.equal(out.status, 500);
   assert.equal(f.calls.length, 0);
+});
+
+test("249: a request id goes to workspace_search_for_request, named p_request_id", async () => {
+  const f = fakeFetch({ status: 200, body: [] });
+  const out = await run({ q: "zebrafish", request_id: 41 }, f);
+  assert.equal(out.status, 200);
+  assert.equal(f.calls.length, 1);
+  assert.match(f.calls[0].url, /\/rest\/v1\/rpc\/workspace_search_for_request$/);
+  assert.equal(f.calls[0].body.p_request_id, 41);
+  assert.equal(f.calls[0].body.p_q, "zebrafish");
+});
+
+test("249: no request id keeps the old call, without p_request_id", async () => {
+  const f = fakeFetch({ status: 200, body: [] });
+  await run({ q: "zebrafish" }, f);
+  assert.match(f.calls[0].url, /\/rest\/v1\/rpc\/workspace_search$/);
+  assert.equal("p_request_id" in f.calls[0].body, false);
+});
+
+test("249: a request id that is not a positive whole number is a 400", async () => {
+  for (const bad of [0, -3, 1.5, "7", true, Number.MAX_SAFE_INTEGER + 2]) {
+    const parsed = parseSearchBody({ q: "x", request_id: bad });
+    assert.equal(parsed.ok, false, `request_id ${String(bad)}`);
+  }
+  const ok = parseSearchBody({ q: "x", request_id: 9 });
+  assert.equal(ok.ok && ok.request.requestId, 9);
 });

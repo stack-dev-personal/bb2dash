@@ -4,7 +4,8 @@
 // hits across kinds.
 //
 // POST { q: string (required, cut to 2,000 chars), kinds?: ('material'|'upload'|'memory')[],
-//        courses?: string[] | null, limit?: 1..50 = 10, min_similarity?: 0..1 }
+//        courses?: string[] | null, limit?: 1..50 = 10, min_similarity?: 0..1,
+//        request_id?: positive integer (249: search the account of this Workspace request) }
 // -> { q, model, min_similarity, count, results }      (contract24/search-function.json)
 //    400 { error } for a bad body; 403 { error, code } when the database refuses the caller.
 //

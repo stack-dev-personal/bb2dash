@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { fallbackPlan, type Plan } from '../src/plan.js';
 import {
+  batchRequestId,
   ATTACHMENT_MAX_CHARS,
   FAILURES_BEFORE_PAUSE,
   PAUSE_MS,
@@ -27,6 +28,7 @@ function readPlan(): Plan {
 }
 
 const request = (overrides: Partial<RetrieveRequest> = {}): RetrieveRequest => ({
+  requestId: '5001',
   plan: PLAN,
   scope: ['BIO.110', 'BIO.110.lab'],
   attachments: [
@@ -78,6 +80,7 @@ describe('the request the child gets', () => {
     const frozen = readContractJson('batch-request.json') as Record<string, unknown>;
     expect(Object.keys(sent).sort()).toEqual(Object.keys(frozen).sort());
     expect(sent.version).toBe(1);
+    expect(sent.request_id).toBe(5001);
     expect(sent.limit).toBe(10);
     expect(sent.min_similarity).toBe(0.81);
     expect(sent.queries).toEqual([
@@ -88,6 +91,15 @@ describe('the request the child gets', () => {
       { kind: 'file', id: 412, max_chars: ATTACHMENT_MAX_CHARS },
       { kind: 'upload', id: 17, max_chars: ATTACHMENT_MAX_CHARS },
     ]);
+  });
+
+  it('249: names the request by a whole number, and leaves out an id that is not one', async () => {
+    expect(batchRequestId('5001')).toBe(5001);
+    for (const bad of ['', '0', '-4', '12a', '9007199254740993', '1.5']) expect(batchRequestId(bad)).toBeUndefined();
+    const h = harness(() => okRun());
+    await h.retrieve(request({ requestId: 'x' }));
+    const sent = JSON.parse(h.inputs[0] ?? '{}') as Record<string, unknown>;
+    expect('request_id' in sent).toBe(false);
   });
 
   it('sends courses null for a query when the request has no scope', async () => {
