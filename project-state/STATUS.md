@@ -16,6 +16,35 @@
 > the six-step acceptance script on 2026-09-16). Phase 9 merged 2026-09-15 (PR #10), Phase 8
 > 2026-09-14 (PR #8). Convention: see root `CLAUDE.md`.
 
+## Sprint 4, Phase 29 (connections and the Blackboard credential vault), 2026-12-10: built on a branch, NOT merged, NOT applied
+
+Branch `claude/project-thread-yg62ut`, one draft PR. Nothing is on prod: migrations 250 to 253 were proved
+only on a throwaway local Postgres (the Nov 30 to Dec 13 freeze holds, and tenancy, Phase 28, must land first).
+Design `docs/planning/sprint-4-saas/129_PHASE29_DESIGN_credential-vault.md`, approved by Stack 2026-12-10 (Q1-Q5 all defaults).
+
+* **What it does.** A student types their NetID and password once; the page seals them (libsodium
+  `crypto_box_seal`) to the sign-in worker's public key before sending, so nothing in Supabase or Vercel can
+  decrypt them. The ciphertext lives in Phase 30's `user_secrets` (260). The new `connect` worker (login role
+  `connect_runner`, no table grants) claims a sign-in job, opens the box, drives Microsoft's sign-in in that
+  student's own Chromium profile and relays the second factor through `bb_login_jobs`: the number to match
+  (Authenticator or the Outlook app) shows on the page, or a six-digit code box. Stored passwords are on only for
+  accounts on `bb_connect_allowlist` (Stack, the seeded fake student) until SU ITS approves in writing.
+  Auto-deleted at term end plus 14 days or 120 days unused; Disconnect revokes and wipes the profile.
+* **Calendar.** A private `.ics` link per student (`/api/calendar/<token>.ics`); only the token's SHA-256 is stored.
+* **Pages.** `/settings/connections`, `/onboarding` (unlinked; Phases 27, 30, 31 slot their steps in).
+* **Verified.** `connect` 28 tests, including real Chromium against a mock Microsoft sign-in site and an end-to-end
+  run for the fake student on local Postgres (seal, put under RLS, claim, number relayed, connected, disconnect,
+  wipe) with a canary password found in no table, log or profile file (planted-canary controls prove the scans).
+  SQL: `scripts/phase29-localdb.sh` (`db/tests/phase29_connect.sql`, `phase29_calendar.sql`). Web: 4074 of 4075
+  (the one failure, `PlannerWeek.series` "All events", fails on `main` too), eslint clean, `next build` ok.
+  `/security-review`: no finding at confidence 8+; two below-threshold items fixed.
+* **Not verified.** The Entra selectors against SU's real page (three are unverified guesses, see
+  `connect/src/entra.ts`); the first real sign-in is Stack's own, never a student's. No container definition
+  for `connect` yet (compose service, secrets `connect_runner_db_url` and `bb_cred_private_key`, the key pair and
+  the `bb_credential_keys` row). Not run on Phase 28's chain yet.
+* **Next.** Rebase onto Phase 28 (contract v2) and run 250-253 on its local chain; the `connect` compose service;
+  Stack's own first sign-in to record which Entra pages appear; real users' "sign in in a window" path.
+
 ## Where the product is
 
 **Backend foundation complete and live; GUI v1 deployed; retrieval polished; course page rebuilt Classroom-style (Phase 8); sync loop live (Phase 9); gradebook mirrored and shown as Blackboard's numbers, submissions catalogued, staged uploads (Phase 10a); planner week grid, Google Calendar push and announcements bell (Phase 11); planner events created in bb2dash and pushed to Google (Phase 11b); grade model on the Grades screens (Phase 10b), since Phase 12b one deterministic "graded so far" figure per course (10b's what-if and target solver removed).**
