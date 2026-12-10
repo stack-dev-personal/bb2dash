@@ -1,7 +1,7 @@
 # 122 — Sprint 4 intake: new-semester onboarding, and bb2dash as a multi-user product
 
-Date 2026-12-10 · Author: PM session (Opus 5.5, cloud) · Product manager: Stack · Status: **PROVISIONAL.
-Nothing is built until Stack answers §6 (or says "defaults").** Method: the sprint 2 and sprint 3 one
+Date 2026-12-10 · Author: PM session (Opus 5.5, cloud) · Product manager: Stack · Status: **ANSWERED 2026-12-10** (§8). Phases run in
+parallel threads; this file is the shared starting point. Method: the sprint 2 and sprint 3 one
 (Stack's goal, then what the repo already fixes, then one question batch with a default each, then
 briefs, then workers). Numbering continues the repo-wide sequence (`../README.md`): this file is 122.
 Migrations: sprint 2 ended at 223, so sprint 4 takes **230 and up**, one block of ten per phase, recorded
@@ -205,3 +205,18 @@ links to.
 2. Send the Spring 2027 schedule when convenient (a paste of MySlice's schedule table is enough; it stays in the
    database and out of the repo).
 3. Nothing else until the Phase 27 brief is on the branch.
+
+## 8. Stack's answers (2026-12-10)
+
+"go with recommended defaults", with these changes:
+
+* **Q2 (Blackboard for other users): stored credentials.** "the onboarding should safely ingest their credentials,
+  which should then be encrypted ... so that the scraper can begin the login process. 2fa still relies on user." The PM's
+  note on the record: a hash is one-way and cannot be typed into a login form, so this is reversible encryption
+  (envelope encryption, the data key wrapped by a key the database cannot read alone), decrypted only inside the login
+  worker. R-1's acceptable-use risk stands and is Stack's to accept. Phase 29 designs it.
+* **R-2: app-paid AI goes through an API key** ("noted, route thru api key"). Phase 30.
+* **R-7: tenancy on a Supabase branch, cut over after the Fall term** ("this is fine if no problems"). Phase 28.
+* **Execution**: the phases run as parallel threads ("spawn multiple threads in parallel"). Phase numbers as the
+  threads use them: 27 new-semester onboarding (this file's "Phase 27"), 28 tenancy, 29 new-user onboarding and the
+  credential vault, 30 AI providers, 31 billing in Stripe test mode. Migration blocks 230, 240, 250, 260, 270.
