@@ -25,9 +25,12 @@
 --
 -- WHO. SECURITY INVOKER: a signed-in user reads through row security, and asking for another user
 -- raises 42501. service_role and SECURITY DEFINER callers (Phase 30's runner functions, owned by
--- postgres) may ask for any user. anon may not call it.
+-- postgres) may ask for any user. anon may not call it. A job function owned by Phase 28's tenant_job
+-- (247) reads through that role's own policies: it sees the plan of the account it acts for, and any
+-- other account comes back as Free (row security hides their rows; it fails closed, never open).
 --
--- Additive: one function.
+-- Additive: one function; on a database with Phase 28's tenant_job role, its read-only access.
+--
 
 do $$
 begin
@@ -57,9 +60,13 @@ begin
     raise exception 'billing_entitlements: no user' using errcode = '22023';
   end if;
   -- A user asks only about themselves. (Inside a SECURITY DEFINER caller current_user is that
-  -- function's owner, so Phase 30's runner functions pass this check by design.)
-  if current_user in ('authenticated', 'anon') and p_user is distinct from auth.uid() then
-    raise exception 'billing_entitlements: not your account' using errcode = '42501';
+  -- function's owner, so Phase 30's runner functions pass this check by design.) Two IFs, not one AND:
+  -- PL/pgSQL prepares an expression only when it reaches it, so a caller that may not use schema auth
+  -- (Phase 28's tenant_job, contract v3 section 4b) never resolves auth.uid().
+  if current_user in ('authenticated', 'anon') then
+    if p_user is distinct from auth.uid() then
+      raise exception 'billing_entitlements: not your account' using errcode = '42501';
+    end if;
   end if;
 
   return query
@@ -103,6 +110,21 @@ do $$
 begin
   if exists (select 1 from pg_roles where rolname = 'db_test_runner') then
     execute 'grant execute on function public.billing_entitlements(uuid) to db_test_runner';
+  end if;
+  -- Phase 28's job role (247, contract v3 section 4b): read-only, its own rows by private.acting_owner().
+  -- 247 granted tenant_job the tables that existed then; these came later, so they are granted here.
+  if exists (select 1 from pg_roles where rolname = 'tenant_job')
+     and to_regprocedure('private.acting_owner()') is not null then
+    execute 'grant execute on function public.billing_entitlements(uuid) to tenant_job';
+    execute 'grant select on public.billing_plans, public.billing_grants, public.billing_subscriptions to tenant_job';
+    execute 'drop policy if exists billing_plans_tenant_job on public.billing_plans';
+    execute 'create policy billing_plans_tenant_job on public.billing_plans for select to tenant_job using (true)';
+    execute 'drop policy if exists billing_grants_tenant_job on public.billing_grants';
+    execute 'create policy billing_grants_tenant_job on public.billing_grants for select to tenant_job
+               using (owner_id = (select private.acting_owner()))';
+    execute 'drop policy if exists billing_subscriptions_tenant_job on public.billing_subscriptions';
+    execute 'create policy billing_subscriptions_tenant_job on public.billing_subscriptions for select to tenant_job
+               using (owner_id = (select private.acting_owner()))';
   end if;
   if has_function_privilege('anon', 'public.billing_entitlements(uuid)', 'execute') then
     raise exception '272: anon can call billing_entitlements';

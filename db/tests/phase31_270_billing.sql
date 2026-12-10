@@ -295,6 +295,40 @@ begin
   end if;
 end $$;
 
+-- T15 (only on a database with Phase 28's 247): a job function owned by tenant_job, acting for A, reads A's
+-- entitlements, never resolves auth.uid() (tenant_job has no usage on schema auth), and sees B as Free.
+reset role;
+set local request.jwt.claims = '';
+do $$
+declare v_expect text;
+begin
+  if not exists (select 1 from pg_roles where rolname = 'tenant_job')
+     or to_regprocedure('private.acting_owner()') is null then
+    return;
+  end if;
+  insert into public.billing_grants (owner_id, plan_id, reason)
+  values ('00000000-0000-4000-8000-00000000000a', 'student', 'T15')
+  on conflict (owner_id) do nothing;
+  select plan_id into v_expect from public.billing_entitlements('00000000-0000-4000-8000-00000000000a');
+  if v_expect = 'free' then
+    raise exception 'T15: setup, A should hold a paid plan here';
+  end if;
+  perform set_config('bb2dash.acting_owner', '00000000-0000-4000-8000-00000000000a', true);
+  execute 'set local role tenant_job';
+  -- Re-plan everything as tenant_job, as a job's fresh session would: a plan the authenticated tests
+  -- cached above would otherwise hide a reference to auth that tenant_job cannot resolve.
+  execute 'discard plans';
+  if (select plan_id from public.billing_entitlements('00000000-0000-4000-8000-00000000000a'))
+     is distinct from v_expect then
+    raise exception 'T15: tenant_job acting for A does not read A''s plan (%)', v_expect;
+  end if;
+  if (select plan_id from public.billing_entitlements('00000000-0000-4000-8000-00000000000b')) <> 'free' then
+    raise exception 'T15: tenant_job acting for A reads B''s plan';
+  end if;
+  execute 'reset role';
+  perform set_config('bb2dash.acting_owner', '', true);
+end $$;
+
 reset role;
 select 'phase31_270_billing: PASS' as result;
 rollback;

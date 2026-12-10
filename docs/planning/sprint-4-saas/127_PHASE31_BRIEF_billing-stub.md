@@ -58,7 +58,10 @@ browser ──JWT──▶ edge fn `billing` ──▶ provider (fake | Stripe t
   customer or an owner mismatch is `error` (recorded, not retried).
 * **`billing_entitlements(p_user default auth.uid())`**: always one row. Grant wins, else the best `active` /
   `trialing` / `past_due` subscription (past_due keeps the plan during Stripe's retry window), else Free. SECURITY
-  INVOKER; a user asking about someone else gets 42501.
+  INVOKER; a user asking about someone else gets 42501. A job function owned by Phase 28's `tenant_job` (contract v3
+  §4b) may call it too: 272 grants that role read access through its own `acting_owner()` policies, so it sees the
+  account it acts for, and any other account reads as Free (fails closed). The check never resolves `auth.uid()` for
+  such a caller (two nested IFs; test T15, which re-plans as `tenant_job` and was mutation-checked three ways).
 
 ### Edge functions
 
@@ -86,7 +89,8 @@ the page, and the persisted cache would otherwise show the old plan for a minute
 * **Phase 30** (AI providers), agreed in-thread 2026-12-10: mode names `byok`, `app_key`, `subscription_cli`; tiers
   `haiku`, `sonnet`, `opus`. Phase 30 owns `ai_usage_events` and `ai_usage_month(p_user, p_month)` returning
   `cost_usd_micros, app_key_cost_usd_micros, byok_cost_usd_micros, input_tokens, output_tokens, calls`. Its cap check
-  calls `billing_entitlements(owner)` from its definer functions and compares the cap to `app_key_cost_usd_micros`.
+  calls `billing_entitlements(owner)` from its definer functions (owned by `postgres`, or by `tenant_job` acting for
+  that owner) and compares the cap to `app_key_cost_usd_micros`.
   `/billing` reads `ai_usage_month()` and says "not on this database yet" until it exists.
 * **Phase 27 / 29** (courses, onboarding): the course limit is `billing_entitlements().max_courses`. Enforcing it needs
   `courses.owner_id` (Phase 28's 241) and Phase 27's term status, so it is **not built here**. Appendix A is the drafted
