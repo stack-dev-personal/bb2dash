@@ -138,7 +138,8 @@ Stack's go: "1)a" (the owner-fallback approach, then the second half), and on th
 | 246 | `246_tenant_keys.sql` | Every key that is a name from outside (course code, Blackboard id, file URL, hash, Google event id) or a singleton gets `owner_id` in front: primary keys of `courses`, `assignments`, `workspace_routines`, `assignment_progress`, `calendar_events`, `effort_base`, `grade_column_links`, `grade_scenarios`, `grading_schemes`, `app_settings`, `workspace_profile`; owner-prefixed unique keys on `courses.bb_course_id`, `announcements`, `bb_content`, `bb_files`, `calendar_events.event_id`, `course_maps`, `grade_components`, `sessions`; the four partial unique indexes; every `ON CONFLICT` that names them (ten functions). `private.seed_account_defaults` gives a new account its `app_settings`, `workspace_profile`, `effort_base` and routines (copied from the operator's templates). A guard lists the global keys left (generated ids, run ids) |
 | 247 | `247_tenant_jobs.sql` | Role `tenant_job` (no login, no BYPASSRLS) owns 55 job functions; each acts first for the account that owns the row it was handed (run, sync run, request, Workspace request, conversation, document) and row security scopes the rest. `transform_tick()` and `workspace_job_claim()` become per-account loops over the unchanged bodies. The sync container's 19 functions act for the operator |
 | 248 | `248_tenant_terms_and_rpcs.sql` | `term_enrollments` (per-account planned / active / archived, one active per account) replaces 230's columns on `terms`; `v_my_terms`; Phase 27's `onboard_term`, `activate_term`, `provision_course`, `sync_crawl_scope` follow. `workspace_ask_with`, `workspace_document_delete`, `workspace_upload_register`, `workspace_upload_retry` serve any signed-in account for its own rows; upload keys are `u/<account>/<sha256>`. Calendar push stays the operator's |
-| 249 | `249_tenancy_bridge_off.sql` | Embeddings written by the service role take their text row's owner (trigger); `inbox_apply_act()` for the apply worker's reads; `single_tenant_bridge = false` |
+| 248 (cont.) | same file, sections 5-7 | What the service-key code reads through once the bridge is off, added before 249 so the code can be deployed against it first: `inbox_apply_act()` (F-1); `search_files`, `materials_text`, `materials_courses` (the signed-in caller's account, the operator's for the service role) and `workspace_search_for_request`, `workspace_attachment_read_for_request` (the Workspace request's account) (F-2); `calendar_push_desired()` (F-3). All but the first are owned by `tenant_job` |
+| 249 | `249_tenancy_bridge_off.sql` | Embeddings written by the service role take their text row's owner (trigger); `workspace_search` and `workspace_attachment_read` lose the service role; `single_tenant_bridge = false` |
 
 Code: `apply/src/mcp-sql/server.ts` (the `query` tool acts for the held request's account first);
 web `onConflict` targets (`owner_id,...`), `storageKeyFor(sha, accountId)`; both db test runners act
@@ -165,16 +166,22 @@ PostgREST clients cannot issue SET and `acting_owner()` prefers `auth.uid()`, so
 always scoped to themselves. `tenant_job` may not call `auth.uid()` (no grant on `auth`), so the
 signed-in RPCs use `private.caller_uid()`.
 
-### Follow-ups that must ship before 249 on prod
+### Follow-ups that must ship before 249 on prod (all built in this PR, 2026-12-10)
 
-* **F-1** apply worker `query` tool calls `inbox_apply_act()` (done, in this PR).
-* **F-2** the `search` edge function forwards the caller's own bearer to `hybrid_search_file_text`
-  (as `workspace-search` already does) instead of the service key; `mcp-server/` the same.
-* **F-3** the `calendar-push` edge function reads only the operator's rows and writes `owner_id` on
-  `calendar_events` and `calendar_push_runs` (`onConflict 'owner_id,source,ref_id'` in `store.ts`);
-  `v_calendar_push_items` joins `courses` without the owner, which is fine under row security but not
-  under the service role.
-* Regenerate `web/src/lib/database.types.ts` after apply.
+* **F-1** apply worker: the `query` tool calls `inbox_apply_act()` first.
+* **F-2** search reads one account. The `search` edge function holds no service key and calls
+  `search_files` with the caller's token (a signed-in user: their account; the service key, used only
+  by the operator's own tools: the operator's; anon: 42501, answered 403). The Workspace runner
+  sends `request_id` in its batch request; the batch child (`mcp-server/src/batch.ts`) passes it to
+  `workspace-search` and to `workspace_attachment_read_for_request`. The materials server's
+  `get_material_text` and `list_courses` read through `materials_text` / `materials_courses`.
+* **F-3** Google push stays the operator's: the `calendar-push` edge function finds the operator
+  (`profiles.is_operator`, exactly one), pages the desired set through `calendar_push_desired()`, and
+  names `owner_id` on every `calendar_events`, `calendar_push_runs` and `app_settings` statement
+  (upsert `onConflict 'owner_id,source,ref_id'`). `scripts/google-consent.mjs` writes the operator's
+  settings row only (and no filter on a database from before Phase 28, so it still works today).
+  Push itself cannot be tested live until Stack reprovisions Google; its unit tests pass (43).
+* Regenerate `web/src/lib/supabase/database.types.ts` after apply.
 
 ### Verification
 
@@ -188,17 +195,24 @@ Local `supabase/postgres:17.6.1.054`, 001-239, Phase 27's 230, then 240 to each 
 | 248 | 61 |
 | 249, bridge off | 61, the same set |
 
-`phase28_tenancy_isolation.sql` now has 13 checks (adds 11 per-account keys and default rows, 12
+`phase28_tenancy_isolation.sql` now has 14 checks (adds 11 per-account keys and default rows, 12
 jobs: transform, sync, Workspace, ingest, apply each scoped to the job's account, and nothing seen
-with no account). Web vitest 4063 pass, 1 known failure on main (PlannerWeek.series "All events");
-apply vitest 177 pass; scripts tests 59 pass.
+with no account; 14 search, the materials reads, the Workspace search and attachment read, and the
+push's desired set each read one account). Each of the new functions handed back to `postgres`
+makes check 14 fail (mutation runs). Web vitest 4063 pass, 1 known failure on main (PlannerWeek.series
+"All events"); apply vitest 177; workspace vitest 1108; mcp-server vitest 145; workspace-search
+node tests 14; calendar-push node tests 43; scripts/db-test 59, google-consent 10.
+
+Rehearsal of the whole sprint on the local image: 001-249 (bridge off), then Phase 30's 260-264,
+Phase 29's 250-254 (a65690b), Phase 31's 270-273 (72e36bc) apply clean; phase28 to phase31 suites
+pass (Phase 30's two test fixes are on #152's 7c38bf6).
 
 Not verified: prod or a Supabase branch; pg_net functions (iCal, calendar push) at run time (pg_net
-is not in the local image); edge functions and the containers against 246-249; PostgREST calls;
-generated types.
+is not in the local image); the edge functions under Deno (no Deno here: `search/index.ts` and
+`calendar-push/index.ts` were only syntax-checked; their logic around the database is the SQL
+tested above); the containers built and run against 246-249; PostgREST calls; generated types.
 
-### Cut-over additions
+### Cut-over
 
-After 240-245 (section 5) and in the same window: apply 246, 247, 248 in order; rebuild `apply` alone
-(F-1); deploy F-2 and F-3; then 249. Phase 27's web reads move from `terms` to `v_my_terms` in the
-same window (its PR #148 is rebased on 248 first).
+The whole sprint's cut-over, with the order of PRs #148, #150, #152, #151 and #149, the checks and
+the rollback levers: `131_SPRINT4_CUTOVER_RUNBOOK.md`.
