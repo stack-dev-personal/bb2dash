@@ -96,9 +96,15 @@ export interface MessageStreamLike extends AsyncIterable<Anthropic.MessageStream
 /** `client.messages.stream`, or a fake in tests. */
 export type StreamMessages = (params: Anthropic.MessageStreamParams, options: { signal: AbortSignal }) => MessageStreamLike;
 
-/** A stream function on a real client with this key. Retries are the SDK's own (2 by default). */
-export function sdkStreamer(apiKey: string, fetchOptions: { maxRetries?: number } = {}): StreamMessages {
-  const client = new Anthropic({ apiKey, maxRetries: fetchOptions.maxRetries ?? 2 });
+/** Where a user's key may be sent. Named here, so nothing in the environment can point the SDK elsewhere. */
+export const ANTHROPIC_API_BASE_URL = 'https://api.anthropic.com';
+
+/**
+ * A stream function on a real client with this key. Retries are the SDK's own (2 by default). The base URL
+ * is pinned (config.ts also refuses ANTHROPIC_BASE_URL at start); only a test passes another, a local mock.
+ */
+export function sdkStreamer(apiKey: string, fetchOptions: { maxRetries?: number; baseURL?: string } = {}): StreamMessages {
+  const client = new Anthropic({ apiKey, baseURL: fetchOptions.baseURL ?? ANTHROPIC_API_BASE_URL, maxRetries: fetchOptions.maxRetries ?? 2 });
   return (params, options) => client.messages.stream(params, { signal: options.signal });
 }
 
