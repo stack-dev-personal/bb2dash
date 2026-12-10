@@ -24,7 +24,7 @@ through `bb_raw_put`; Storage is scoped per owner. A single-tenant bridge keeps 
 Stack and refuses any second account until the second half (course uuid key, tenant-scoped natural keys,
 every job naming its owner, 246-249). Proven on a local supabase/postgres 17 with the whole chain
 (`scripts/tenancy-localdb/`): `db/tests/phase28_tenancy_isolation.sql` passes and catches each planted
-leak; across all 115 units nothing that passes on main fails on the branch. Brief:
+leak; across all 115 units nothing that passes on main fails on the branch (58 to 66 passing locally). Brief:
 `docs/planning/sprint-4-saas/128_PHASE28_tenancy.md` (design decisions D-1 to D-9, what was not verified,
 the cut-over steps). Next: the second half on the same branch; the cut-over waits for Fall grades and
 Stack's word.

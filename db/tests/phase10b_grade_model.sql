@@ -81,20 +81,25 @@ begin
   begin
     insert into grade_column_links (course_id, column_id, excluded) values ('IST.323', '_probe_1', true);
     raise exception 'FAIL a non-owner inserted a grade_column_links row';
-  exception when insufficient_privilege then null;
+  -- Phase 28: the row is the caller's own now, and its (owner_id, course_id) key to Stack's course,
+  -- or its owner key to a uid with no account, refuses it (23503).
+  exception when insufficient_privilege or foreign_key_violation then null;
   end;
   begin
     insert into grade_column_links (course_id, column_id, component_id) values ('IST.323', '_probe_2', 11);
     raise exception 'FAIL a non-owner inserted a component link';
-  exception when check_violation or insufficient_privilege then null;
+  exception when check_violation or insufficient_privilege or foreign_key_violation then null;  -- Phase 28
   end;
   begin
     insert into grade_scenarios (course_id) values ('ECN.304');
     raise exception 'FAIL a non-owner inserted a grade_scenarios row';
-  exception when insufficient_privilege then null;
+  exception when insufficient_privilege or foreign_key_violation then null;  -- Phase 28
   end;
 end $$;
 reset role;
+-- Phase 28: the stranger's claims would otherwise follow the setup writes below, and owner_id's
+-- default (private.acting_owner(), 240) takes the session's auth.uid() first.
+select set_config('request.jwt.claims', '', true);
 
 -- =============================================================================================
 -- 2. Check constraints on grade_scenarios

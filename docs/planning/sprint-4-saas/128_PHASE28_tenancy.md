@@ -104,10 +104,13 @@ function bodies untouched), plus Phase 27's `230_term_lifecycle.sql` from its br
 * It fails, with the right check named, when a leak is planted: an open `courses` policy (2), a plain
   foreign key (6), an anon insert policy on `bb_raw` (10), an open Storage select (9), an open
   `workspace_conversations` select (2).
-* All 115 `db/tests` units, main (to 223) against this branch, same database, same harness: 55 pass on
-  main, 63 here; no unit that passes on main fails here. The ~50 that fail on both assert prod's data
+* All 115 `db/tests` units, main (to 223) against this branch, same database, same harness: 58 pass on
+  main, 66 here; no unit that passes on main fails here (with prod's `auth.uid()`, which reads the sub
+  from `request.jwt.claims` as well; the image's older one is replaced by `up.sh`). The ~50 that fail on both assert prod's data
   (e.g. "bb_files is empty").
 * `web/test/crawler.*` (121 tests) pass with the crawler change.
+* Phase 31's 270-272 (branch `claude/project-thread-botkv2`) applied on top: `phase28_tenancy_isolation`
+  still passes, and Phase 31's own unit runs to its end.
 
 Not verified: anything on prod or a Supabase branch (the session's prod access was refused, and a branch
 is billed); `bb_raw_put` through PostgREST itself (the RPC was exercised in SQL only); the container sync,

@@ -41,6 +41,12 @@ create table if not exists realtime.messages (topic text, extension text, payloa
 alter table realtime.messages enable row level security;
 create or replace function realtime.topic() returns text language sql stable
   as $f$ select current_setting('realtime.topic', true) $f$;
+-- The image ships an old auth.uid() that reads only request.jwt.claim.sub; GoTrue's current one (what
+-- prod runs) also reads the sub out of request.jwt.claims.
+create or replace function auth.uid() returns uuid language sql stable as $f$
+  select coalesce(nullif(current_setting('request.jwt.claim.sub', true), ''),
+                  (nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub'))::uuid
+$f$;
 insert into auth.users (id, email, aud, role)
 values ('00000000-0000-0000-0000-0000000000a1', 'emstacho@syr.edu', 'authenticated', 'authenticated');
 SQL
