@@ -23,6 +23,7 @@ function fakeRpc(over: Partial<SyncRpc> = {}, request: SyncRequest | null = { id
   let open = request;
   const rpc: SyncRpc = {
     sweepStale: vi.fn(async () => { rec.calls.push('sweep'); return 0; }),
+    crawlScope: vi.fn(async () => ({ terms: ['Fall 2026'], since: '2026-08-01T04:00:00.000Z', until: '2027-01-15T04:00:00.000Z' })),
     ownClaims: vi.fn(async () => []),
     next: vi.fn(async () => { rec.calls.push('next'); return open; }),
     claim: vi.fn(async () => { rec.calls.push('claim'); return true; }),
@@ -289,6 +290,7 @@ describe('resuming the runner\'s own registered claims (R2 item 1)', () => {
     const applyAfter: string[] = [];
     const rpc: SyncRpc = {
       sweepStale: async () => 0,
+      crawlScope: async () => ({ terms: ['Fall 2026'], since: '2026-08-01T04:00:00.000Z', until: '2027-01-15T04:00:00.000Z' }),
       ownClaims: async () =>
         [...rows].filter(([, r]) => r.state === 'claimed' && r.claimed_by === 'sync-runner')
           .map(([id, r]) => ({ id, runId: r.run_id, claimedAt: '2026-10-03T22:00:00Z', claimAttempts: r.attempts })),

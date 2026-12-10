@@ -3,19 +3,19 @@
  * scheduled transform to fold it.
  *
  * The crawler is `ingest/bb_crawler.js` as Phase 18 left it, injected with `addScriptTag`, then
- * `installCrawler({ userId: '_21025199_1', … })` and `runAll({ termName: 'Fall 2026', runId })`, the
- * call its header documents. The run id is minted here and registered before the crawl starts
+ * `installCrawler({ userId: '_21025199_1', … })` and `runAll({ termNames, since, until, runId })`, the
+ * call its header documents. Since Phase 27 (migration 230) the term names and the calendar window come
+ * from `sync_crawl_scope()` (every planned and active term), not from a constant. The run id is minted here and registered before the crawl starts
  * (register-first, Phase 19), so the transform folds it only once its calendar row has landed.
  */
 
 import { randomUUID } from 'node:crypto';
 
 import { BLACKBOARD_ORIGIN } from './login.js';
-import type { RunOutcome, SyncRpc } from './db.js';
+import type { CrawlScope, RunOutcome, SyncRpc } from './db.js';
 
 /** Stack's Blackboard user id, the one `skills/bb-sync/SKILL.md` §Inputs names. */
 export const BB_USER_ID = '_21025199_1';
-export const TERM_NAME = 'Fall 2026';
 /** How long a pass waits for the fold before it leaves the row claimed for Phase 19's 30-minute rule. */
 export const FOLD_WAIT_MS = 600_000;
 /** R2 item 5: the most one in-page runAll may take before the pass fails it cleanly. */
@@ -38,6 +38,8 @@ export interface CrawlPage {
 
 export interface CrawlOptions {
   runId: string;
+  /** What sync_crawl_scope() returned for this pass. */
+  scope: CrawlScope;
   supabaseUrl: string;
   anonKey: string;
   crawlerPath: string;
@@ -75,7 +77,9 @@ interface CrawlArgs {
   userId: string;
   supabaseUrl: string;
   anonKey: string;
-  termName: string;
+  termNames: string[];
+  since: string | null;
+  until: string | null;
   runId: string;
 }
 
@@ -89,7 +93,9 @@ function crawlerInstalled(): boolean {
 
 async function crawlInPage(a: CrawlArgs): Promise<unknown> {
   const bb = (globalThis as PageGlobal).installCrawler!({ userId: a.userId, supabaseUrl: a.supabaseUrl, anonKey: a.anonKey });
-  return bb.runAll({ termName: a.termName, runId: a.runId });
+  // A null window leaves the crawler's own default in place.
+  const window = a.since && a.until ? { since: a.since, until: a.until } : {};
+  return bb.runAll({ termNames: a.termNames, runId: a.runId, ...window });
 }
 
 /** Inject the crawler, run every current-term course and the calendar, and check every post landed. */
@@ -103,6 +109,7 @@ export async function runCrawl(page: CrawlPage, opts: CrawlOptions): Promise<Cra
     if (!(await page.evaluate(crawlerInstalled, null))) throw new CrawlError('the crawler did not install in the page');
   }
 
+  opts.log(`crawl: terms ${opts.scope.terms.length > 0 ? opts.scope.terms.join(', ') : '(none planned or active)'}`);
   const timeoutMs = opts.timeoutMs ?? CRAWL_TIMEOUT_MS;
   let timer: ReturnType<typeof setTimeout> | null = null;
   const timedOut = new Promise<never>((_, reject) => {
@@ -115,7 +122,9 @@ export async function runCrawl(page: CrawlPage, opts: CrawlOptions): Promise<Cra
         userId: BB_USER_ID,
         supabaseUrl: opts.supabaseUrl,
         anonKey: opts.anonKey,
-        termName: TERM_NAME,
+        termNames: opts.scope.terms,
+        since: opts.scope.since,
+        until: opts.scope.until,
         runId: opts.runId,
       }),
       timedOut,
