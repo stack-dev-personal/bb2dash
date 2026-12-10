@@ -141,6 +141,7 @@ export function startRunner(d: RunnerDeps): { stop(): Promise<void>; done: Promi
         try {
           return await runCrawl(browser.crawlPage, {
             runId,
+            scope: await rpc.crawlScope(),
             supabaseUrl: config.supabaseUrl,
             anonKey: config.anonKey,
             crawlerPath: path.join(config.repoRoot, 'ingest', 'bb_crawler.js'),

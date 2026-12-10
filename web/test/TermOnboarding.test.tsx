@@ -1,0 +1,116 @@
+/**
+ * Phase 27: /onboarding. The query hooks are stubs; nothing here reaches Supabase.
+ */
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const h = vi.hoisted(() => ({
+  terms: null as unknown,
+  courses: {} as Record<string, unknown>,
+  save: { mutate: vi.fn(), isPending: false, isError: false, error: null },
+  activate: { mutate: vi.fn(), isPending: false, isError: false, error: null },
+  withdraw: { mutate: vi.fn(), isPending: false, isError: false, error: null },
+}));
+
+vi.mock('@/lib/supabase/client', () => ({
+  getSupabaseBrowserClient: () => ({ auth: { getSession: vi.fn() } }),
+}));
+
+vi.mock('@/lib/queries.terms', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/queries.terms')>();
+  return {
+    ...actual,
+    useTerms: () => h.terms,
+    useTermCourses: (id: string | null) => h.courses[id ?? ''],
+    useSaveTermAndCourses: () => h.save,
+    useActivateTerm: () => h.activate,
+    useWithdrawCourse: () => h.withdraw,
+  };
+});
+
+const { TermOnboarding, rowProblem } = await import('@/components/onboarding/TermOnboarding');
+
+const ok = <T,>(data: T) => ({ data, isPending: false, isError: false, isSuccess: true, error: null });
+
+const FALL = { id: 'FALL26', name: 'Fall 2026', startDate: '2026-08-24', endDate: '2026-12-15', status: 'active', bbTermName: 'Fall 2026' };
+const SPRING = { id: 'SPRING27', name: 'Spring 2027', startDate: '2027-01-12', endDate: '2027-05-08', status: 'planned', bbTermName: 'Spring 2027' };
+
+beforeEach(() => {
+  h.save.mutate.mockReset();
+  h.activate.mutate.mockReset();
+  h.withdraw.mutate.mockReset();
+  h.terms = ok({ notMigrated: false, terms: [FALL, SPRING] });
+  h.courses = {
+    FALL26: ok([{ id: 'IST.323', subject: 'IST', number: '323', section: 'M002', title: 'Intro to Cybersecurity', kind: 'lecture', credits: 3, scheduleText: null, provisioning: 'bound', boundAt: null }]),
+    SPRING27: ok([{ id: 'IST.445', subject: 'IST', number: '445', section: 'M001', title: 'Managing IT Projects', kind: 'lecture', credits: 3, scheduleText: 'MoWe 9:30AM - 10:50AM', provisioning: 'expected', boundAt: null }]),
+  };
+});
+
+describe('TermOnboarding', () => {
+  it('says plainly when migration 230 is not applied, and offers nothing to press', () => {
+    h.terms = ok({ notMigrated: true, terms: [] });
+    render(<TermOnboarding />);
+    expect(screen.getByRole('status')).toHaveTextContent(/migration 230/);
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('lists each term with its courses and whether Blackboard has them', () => {
+    render(<TermOnboarding />);
+    const spring = screen.getByRole('article', { name: 'Spring 2027' });
+    expect(within(spring).getByText('Waiting for Blackboard')).toBeInTheDocument();
+    expect(within(screen.getByRole('article', { name: 'Fall 2026' })).getByText('On Blackboard')).toBeInTheDocument();
+    fireEvent.click(within(spring).getByRole('button', { name: 'Remove IST 445 M001' }));
+    expect(h.withdraw.mutate).toHaveBeenCalledWith('IST.445');
+  });
+
+  it('asks before a rollover, naming the term it archives', () => {
+    render(<TermOnboarding />);
+    const spring = screen.getByRole('article', { name: 'Spring 2027' });
+    fireEvent.click(within(spring).getByRole('button', { name: 'Make Spring 2027 the active term' }));
+    expect(h.activate.mutate).not.toHaveBeenCalled();
+    expect(within(spring).getByRole('group', { name: 'Confirm the rollover' })).toHaveTextContent(/Fall 2026 will be archived/);
+    fireEvent.click(within(spring).getByRole('button', { name: 'Make it active' }));
+    expect(h.activate.mutate).toHaveBeenCalledWith('SPRING27', expect.anything());
+  });
+
+  it('reads a pasted schedule into editable rows, fills the dates, and saves term and courses', () => {
+    render(<TermOnboarding />);
+    fireEvent.change(screen.getByLabelText('Term name, as Blackboard shows it'), { target: { value: 'Summer 2027' } });
+    expect(screen.getByLabelText('Code in course names')).toHaveValue('SUMMER27');
+    fireEvent.change(screen.getByLabelText(/Paste your class schedule/), {
+      target: { value: 'IST 445 - Managing IT Projects\nEnrolled 3.00 Graded\n31234  M001  Lecture  MoWe 9:30AM - 10:50AM  Hinds Hall 117  Jane Doe  05/24/2027 - 06/30/2027' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Read schedule' }));
+    expect(screen.getByLabelText('First day')).toHaveValue('2027-05-24');
+    expect(screen.getByLabelText('Last day (finals included)')).toHaveValue('2027-06-30');
+    expect(screen.getByLabelText('Title')).toHaveValue('Managing IT Projects');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save term and courses' }));
+    expect(h.save.mutate).toHaveBeenCalledTimes(1);
+    const [arg] = h.save.mutate.mock.calls[0]!;
+    expect(arg.term).toEqual({ code: 'SUMMER27', name: 'Summer 2027', start: '2027-05-24', end: '2027-06-30' });
+    expect(arg.courses).toEqual([
+      { subject: 'IST', number: '445', section: 'M001', title: 'Managing IT Projects', kind: 'lecture', credits: 3, schedule: 'MoWe 9:30AM - 10:50AM, Hinds Hall 117', location: 'Hinds Hall 117' },
+    ]);
+  });
+
+  it('will not save a row the database would refuse', () => {
+    render(<TermOnboarding />);
+    fireEvent.change(screen.getByLabelText('Term name, as Blackboard shows it'), { target: { value: 'Summer 2027' } });
+    fireEvent.change(screen.getByLabelText('First day'), { target: { value: '2027-05-24' } });
+    fireEvent.change(screen.getByLabelText('Last day (finals included)'), { target: { value: '2027-06-30' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add a row by hand' }));
+    expect(screen.getByRole('button', { name: 'Save term and courses' })).toBeDisabled();
+    expect(screen.getByText('Needs subject like IST')).toBeInTheDocument();
+  });
+});
+
+describe('rowProblem', () => {
+  const good = { subject: 'IST', number: '445', section: 'M001', title: 'X', kind: 'lecture' as const, credits: null, location: null, schedule: null };
+  it('passes a good row and names the first fault of a bad one', () => {
+    expect(rowProblem(good)).toBeNull();
+    expect(rowProblem({ ...good, number: '44' })).toBe('number like 445');
+    expect(rowProblem({ ...good, section: 'M-01' })).toBe('section like M001');
+    expect(rowProblem({ ...good, title: ' ' })).toBe('a title');
+  });
+});

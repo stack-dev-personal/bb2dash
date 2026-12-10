@@ -10,6 +10,7 @@
  *   const bb = installCrawler({ userId: '_21025199_1', supabaseUrl, anonKey });
  *   await bb.runAll();                 // crawls every current-term course + calendar, posts to bb_raw
  *   await bb.runAll({ termName: 'Fall 2026', runId });   // registered-first: the caller owns the run id
+ *   await bb.runAll({ termNames: ['Fall 2026', 'Spring 2027'], since, until, runId });   // the sync container's form (230)
  *   await bb.crawl('_571529_1');       // one course, returns the payload
  *
  * Notes
@@ -648,6 +649,14 @@ const assessmentFields = (item, maxDepth = 12) => {
   return Object.keys(values).length ? { values, paths } : null;
 };
 
+// Which memberships a run crawls (Phase 27, migration 230). `termNames` (an array) wins over the
+// one-term `termName`; an empty array crawls none, so a database with no planned or active term
+// crawls only the memberships list and the calendar. Neither given: every membership, as before.
+function selectMemberships(mem, { termName = null, termNames = null } = {}) {
+  if (Array.isArray(termNames)) { const want = new Set(termNames); return mem.filter(m => want.has(m.termName)); }
+  return termName ? mem.filter(m => m.termName === termName) : mem;
+}
+
 function installCrawler({ userId, supabaseUrl, anonKey, base = 'https://blackboard.syracuse.edu' }) {
   const j = async (u) => { const r = await fetch(base + u, { credentials: 'include' }); if (!r.ok) return { __status: r.status }; return r.json(); };
   // Like j, but hands back the HTTP status on success too, and never throws: the attempts probe
@@ -831,8 +840,11 @@ function installCrawler({ userId, supabaseUrl, anonKey, base = 'https://blackboa
   // purpose: it is what tells transform_tick the crawl is complete, and a registered run is folded
   // on nothing else, so a crawl that stops part-way is never folded half-done. Validated first, so
   // a bad id fails before any request goes out rather than after seven courses have been crawled.
-  const runAll = async ({ termName = null, runId = null, since = '2026-08-01T04:00:00.000Z', until = '2027-01-15T04:00:00.000Z' } = {}) => {
-    const run_id = assertRunId(runId) || crypto.randomUUID(); const mem = await memberships(); const mine = termName ? mem.filter(m => m.termName === termName) : mem;
+  // Phase 27 (migration 230): `termNames` is the list sync_crawl_scope() returns (every planned and
+  // active term), so next term's shells are crawled as soon as Blackboard lists them. `termName`, the
+  // one-term form, still works for the Windows skill; neither given crawls every membership.
+  const runAll = async ({ termName = null, termNames = null, runId = null, since = '2026-08-01T04:00:00.000Z', until = '2027-01-15T04:00:00.000Z' } = {}) => {
+    const run_id = assertRunId(runId) || crypto.randomUUID(); const mem = await memberships(); const mine = selectMemberships(mem, { termName, termNames });
     const log = [['memberships', (await post(run_id, 'memberships', null, { results: mem })).status]];
     const userCache = new Map(); // one author lookup per distinct id for the whole run (task 18)
     for (const m of mine) { const p = await crawl(m.id, { userCache }); log.push([m.name, (await post(run_id, 'course', m.id, p)).status]); }
@@ -853,7 +865,7 @@ function installCrawler({ userId, supabaseUrl, anonKey, base = 'https://blackboa
 // Inert in a browser tab (no `module` there), so this file stays paste-and-run in the Ultra console.
 // Under Node it exposes the pure mappers to the vitest suite in web/test.
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { installCrawler, strip, personName, announcementAuthor, mapAnnouncement, AUTHOR_KEYS,
+  module.exports = { installCrawler, selectMemberships, strip, personName, announcementAuthor, mapAnnouncement, AUTHOR_KEYS,
     userIdOf, announcementProbe, keyListMisses, resolveAuthors, PROBE_ID_LIMIT,
     mapAttempt, mapAttemptFile, mapGradeRow, mapAttemptDetail, newestAttempts, atPath,
     shouldProbeColumn, assessmentFields, pickKey, pickString, assertRunId, durableUrl, parseBbfile, bbfileTags,

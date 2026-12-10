@@ -90,6 +90,8 @@ class FakeDb {
   /** Rows in the Inbox's answered queue (v_inbox_queue), and what 180's function was asked and filed. */
   answered = 2;
   applyAsked: string[] = [];
+  /** Phase 27: the term names each crawl was handed (from sync_crawl_scope). */
+  crawlTerms: string[][] = [];
   applyFiled: { id: number; after: string }[] = [];
   private nextId = 500;
 
@@ -112,6 +114,8 @@ class FakeDb {
       case 'sync_sweep_stale':
       case 'sync_requeue_orphans':
         return one({ n: 0 });
+      case 'sync_crawl_scope':
+        return one({ scope: { terms: ['Fall 2026'], since: '2026-08-01T04:00:00.000Z', until: '2027-01-15T04:00:00.000Z' } });
       case 'sync_own_claims':
         return {
           rows: this.requests
@@ -210,9 +214,10 @@ function fakeBrowser(db: FakeDb): BrowserSession {
       goto: async () => {},
       addScriptTag: async () => {},
       evaluateScript: async () => {},
-      evaluate: (async (fn: { name: string }, arg: { runId: string }) => {
+      evaluate: (async (fn: { name: string }, arg: { runId: string; termNames?: string[] }) => {
         if (fn.name === 'crawlerInstalled') return true;
         db.events.push('crawl');
+        db.crawlTerms.push(arg.termNames ?? []);
         // runAll replayed: the recorded rows land in bb_raw under the registered run, calendar last.
         const log = FIXTURE.rows.map((row) => {
           const dup = db.bbRaw.some((b) => b.run_id === arg.runId && b.kind === row.kind && b.bb_course_id === row.bb_course_id);
@@ -282,6 +287,9 @@ describe('the runner end to end, on fakes', () => {
       expect(db.requests.find((r) => r.id === first)!.state).toBe('done');
 
       expect(passOrder(db.events)).toEqual(['claim', 'register', 'crawl', 'wait', 'files', 'embed', 'close', 'apply_request']);
+      // Phase 27: the crawl's terms come from sync_crawl_scope(), read before the crawl.
+      expect(db.crawlTerms[0]).toEqual(['Fall 2026']);
+      expect(db.fns.indexOf('sync_crawl_scope')).toBeGreaterThan(db.fns.indexOf('sync_register_run'));
       // Phase 23: two answered rows wait, so the done sync filed one Inbox apply request, named after itself.
       expect(db.applyFiled).toEqual([{ id: 9000, after: String(first) }]);
       const runA = db.requests.find((r) => r.id === first)!.run_id!;
@@ -543,6 +551,7 @@ describe('runCrawl', () => {
   function page(over: { installed?: boolean[]; result?: unknown; url?: string } = {}) {
     const installed = [...(over.installed ?? [true])];
     const calls: string[] = [];
+    const args: unknown[] = [];
     const p: CrawlPage = {
       currentUrl: () => over.url ?? 'https://blackboard.syracuse.edu/ultra/stream',
       goto: async (u) => {
@@ -554,16 +563,18 @@ describe('runCrawl', () => {
       evaluateScript: async () => {
         calls.push('script');
       },
-      evaluate: (async (fn: { name: string }) => {
+      evaluate: (async (fn: { name: string }, arg: unknown) => {
         if (fn.name === 'crawlerInstalled') return installed.length > 1 ? installed.shift() : installed[0];
         calls.push('runAll');
+        args.push(arg);
         return over.result ?? { run_id: RUN, log: [['memberships', 201], ['IST.323', 201], ['calendar', 201]] };
       }) as CrawlPage['evaluate'],
     };
-    return { p, calls };
+    return { p, calls, args };
   }
   const opts = {
     runId: RUN,
+    scope: { terms: ['Fall 2026', 'Spring 2027'], since: '2026-08-01T04:00:00.000Z', until: '2027-06-08T04:00:00.000Z' },
     supabaseUrl: 'https://p.supabase.co',
     anonKey: 'sb_publishable_x',
     crawlerPath: '/app/ingest/bb_crawler.js',
@@ -575,6 +586,20 @@ describe('runCrawl', () => {
     const { p, calls } = page();
     expect(await runCrawl(p, opts)).toEqual({ runId: RUN, posts: [['memberships', 201], ['IST.323', 201], ['calendar', 201]] });
     expect(calls).toEqual(['tag /app/ingest/bb_crawler.js', 'runAll']);
+  });
+
+  it('Phase 27: hands the crawler the planned and active terms and their window, not a constant', async () => {
+    const { p, args } = page();
+    await runCrawl(p, opts);
+    expect(args[0]).toMatchObject({
+      termNames: ['Fall 2026', 'Spring 2027'],
+      since: '2026-08-01T04:00:00.000Z',
+      until: '2027-06-08T04:00:00.000Z',
+      runId: RUN,
+    });
+    const none = page();
+    await runCrawl(none.p, { ...opts, scope: { terms: [], since: null, until: null } });
+    expect(none.args[0]).toMatchObject({ termNames: [], since: null, until: null });
   });
 
   it('goes back to Ultra first when the tab is elsewhere, and evaluates the source when the tag is blocked', async () => {

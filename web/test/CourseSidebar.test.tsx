@@ -26,6 +26,8 @@ type CoursesQuery = {
 const stub = vi.hoisted(() => ({
   pathname: '/',
   courses: { isPending: false, isError: false, data: [] } as CoursesQuery,
+  /** Phase 27: the active term's ids; null reads as "nothing can say", so the rail lists every course. */
+  activeTermIds: null as string[] | null,
 }));
 
 vi.mock('next/navigation', () => ({
@@ -43,7 +45,7 @@ vi.mock('@/lib/supabase/client', () => ({
 }));
 vi.mock('@/lib/queries', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/queries')>();
-  return { ...actual, useCourses: () => stub.courses };
+  return { ...actual, useCourses: () => stub.courses, useActiveTermIds: () => ({ data: stub.activeTermIds }) };
 });
 
 const { CourseSidebar } = await import('@/components/shell/CourseSidebar');
@@ -410,5 +412,19 @@ describe('TopNav — the account menu (usePopover, reshaped in Phase 17)', () =>
     fireEvent.click(account());
     fireEvent.click(toggle());
     await waitFor(() => expect(account()).toHaveAttribute('aria-expanded', 'false'));
+  });
+});
+
+describe('railCourses (Phase 27)', () => {
+  it('narrows to the active term when one is known, and lists every course otherwise', async () => {
+    const { railCourses } = await import('@/components/shell/CourseSidebar');
+    const rows = [
+      { ...COURSES[0]!, id: 'IST.323', term_id: 'FALL26' },
+      { ...COURSES[0]!, id: 'IST.445', term_id: 'SPRING27' },
+    ] as Parameters<typeof railCourses>[0] & object;
+    expect(railCourses(rows, ['SPRING27'])!.map((c) => c.id)).toEqual(['IST.445']);
+    expect(railCourses(rows, null)).toHaveLength(2);
+    expect(railCourses(rows, [])).toHaveLength(2);
+    expect(railCourses(undefined, ['SPRING27'])).toBeUndefined();
   });
 });

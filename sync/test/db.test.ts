@@ -95,3 +95,25 @@ describe('fileTextPut (migration 200)', () => {
     await expect(createRpc(query).fileTextPut('1', units)).rejects.toThrow(/appears twice/);
   });
 });
+
+describe('crawlScope (Phase 27, migration 230)', () => {
+  const FALL = { terms: ['Fall 2026', 'Spring 2027'], since: '2026-08-01T04:00:00.000Z', until: '2027-06-08T04:00:00.000Z' };
+
+  it('reads sync_crawl_scope() as the crawl terms and window', async () => {
+    const { rpc, query } = rpcOver([{ scope: FALL }]);
+    expect(await rpc.crawlScope()).toEqual(FALL);
+    expect(query.mock.calls[0]![0]).toBe('select public.sync_crawl_scope() as scope');
+  });
+
+  it('takes an empty scope (no planned or active term) as no terms and no window', async () => {
+    expect(await rpcOver([{ scope: { terms: [], since: null, until: null } }]).rpc.crawlScope()).toEqual({ terms: [], since: null, until: null });
+  });
+
+  it('refuses a shape the crawler should not be handed', async () => {
+    await expect(rpcOver([{ scope: { terms: 'Fall 2026', since: null, until: null } }]).rpc.crawlScope()).rejects.toThrow(/not a list/);
+    await expect(rpcOver([{ scope: { terms: [''], since: null, until: null } }]).rpc.crawlScope()).rejects.toThrow(/not a list/);
+    await expect(rpcOver([{ scope: { ...FALL, since: '2026-08-01' } }]).rpc.crawlScope()).rejects.toThrow(/not an instant/);
+    await expect(rpcOver([{ scope: { ...FALL, until: null } }]).rpc.crawlScope()).rejects.toThrow(/both be set/);
+    await expect(rpcOver([]).rpc.crawlScope()).rejects.toThrow(/not a list/);
+  });
+});
