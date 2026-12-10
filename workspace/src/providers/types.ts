@@ -72,6 +72,21 @@ export interface ResultEvent {
    * turn that was cut short, a report read only after the runner's abort included (ruling Z1, R2-1).
    */
   readonly reported?: boolean;
+  /**
+   * The turn's token counts summed over its model calls (Phase 30), when the provider knows them: the
+   * Anthropic API path always does; the claude CLI reports a cost and leaves this out.
+   */
+  readonly usage?: ModelUsage | null;
+  /** True when the provider refused the credential it was given (HTTP 401 or 403 from the API). */
+  readonly keyRejected?: boolean;
+}
+
+/** Tokens of one turn, by kind (the Messages API's usage block, summed). */
+export interface ModelUsage {
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+  readonly cacheWriteTokens: number;
+  readonly cacheReadTokens: number;
 }
 
 export type TurnEvent = DeltaEvent | ToolEvent | ResultEvent;

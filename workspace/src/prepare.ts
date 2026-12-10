@@ -33,7 +33,7 @@ import type { ResultEvent, StoredToolCall, TurnInput } from './providers/types.j
 import type { Retriever, RetrieveResult } from './retrieve.js';
 import { promptSourceRows } from './sources.js';
 import type { Tier } from './tiers.js';
-import { TIER_ROUTES } from './tiers.js';
+import { TIER_ROUTES, type TierRoute } from './tiers.js';
 import type { TurnContext } from './turn-context.js';
 import { turnLimits, type TurnLimits } from './mcp-config.js';
 
@@ -50,6 +50,8 @@ export interface PrepareDeps {
   readonly budgetUsd: number;
   readonly now: () => number;
   readonly log: (line: string) => void;
+  /** The owner's routes (Phase 30, `ai-route.ts`); TIER_ROUTES, the operator's CLI path, when not given. */
+  readonly routes?: Readonly<Record<Tier, TierRoute>>;
 }
 
 export interface PrepareInput {
@@ -109,7 +111,7 @@ async function runPlanTurn(deps: PrepareDeps, input: TurnInput, signal: AbortSig
   let text = '';
   let result: ResultEvent | null = null;
   try {
-    for await (const event of deps.providers[TIER_ROUTES.low.provider].runTurn(input, own.signal)) {
+    for await (const event of deps.providers[(deps.routes ?? TIER_ROUTES).low.provider].runTurn(input, own.signal)) {
       if (event.type === 'delta') text += event.text;
       else if (event.type === 'result') result = event;
     }

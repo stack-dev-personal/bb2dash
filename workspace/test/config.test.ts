@@ -686,7 +686,10 @@ describe('helpers written once (ruling V1, CR-12)', () => {
   });
 
   it('writes the uuid shape in one source file', () => {
-    expect(src.filter((file) => readSource(file).includes(UUID_PATTERN_OPENING))).toEqual(['src/providers/claude-cli.ts']);
+    // src/secrets/sealed.ts is a byte-identical, dependency-free copy of supabase/functions/_shared/sealed.ts
+    // (Phase 30; test/phase30-sealed.test.ts holds it to that), so it cannot import the shape.
+    const own = src.filter((file) => file !== 'src/secrets/sealed.ts');
+    expect(own.filter((file) => readSource(file).includes(UUID_PATTERN_OPENING))).toEqual(['src/providers/claude-cli.ts']);
   });
 });
 

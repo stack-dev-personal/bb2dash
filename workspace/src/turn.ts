@@ -48,6 +48,7 @@ import type { Providers } from './providers/index.js';
 import type { Provider, ResultEvent, StoredToolCall, TurnInput } from './providers/types.js';
 import type { Retriever } from './retrieve.js';
 import { toolSourceRows } from './sources.js';
+import { clampTier, type AiRouter, type OwnerRoute } from './ai-route.js';
 import { TIER_ROUTES } from './tiers.js';
 import { parseTurnContext, type TurnContext } from './turn-context.js';
 
@@ -82,6 +83,12 @@ export interface TurnDeps {
    * the turn whatever ended it. The real one answers with `workspace_propose` on `rpc`, as `runnerName`.
    */
   readonly proposalSockets?: ProposalSockets;
+  /**
+   * Phase 30: whose request it is and how it is paid for (`ai-route.ts`). Absent, every turn runs on
+   * `providers` and TIER_ROUTES as before (the operator's CLI path); present, the owner's route decides the
+   * providers, the tiers allowed and the budget, and a refused route closes the request before it begins.
+   */
+  readonly router?: AiRouter;
 }
 
 /** The two file calls around an answering turn's MCP config. */
@@ -476,13 +483,33 @@ export function startTurn(deps: TurnDeps, claim: Claim): TurnHandle {
     log,
   };
 
+  /** The owner's route, tried like begin; null when the runner has no router (the CLI path for every turn). */
+  async function readRoute(startedAt: number): Promise<OwnerRoute | null | TurnOutcome> {
+    const router = deps.router;
+    if (router === undefined) return null;
+    const read = await retryDbCall(() => router.forRequest(claim.requestId), { what: 'route', log, now: deps.now, signal: controller.signal });
+    if (read.outcome === 'refused' && !read.afterFailure) {
+      log(`route refused, nothing ran: ${messageOf(read.error)}`);
+      return { state: 'skipped', errorCode: null };
+    }
+    if (read.outcome !== 'made') return closeUnbegun(startedAt, read, 'route');
+    return read.value;
+  }
+
   async function run(): Promise<TurnOutcome> {
     const startedAt = deps.now();
     const read = await readContext(startedAt);
     if ('state' in read) return read;
     const context = read;
-    const tier = tierForDepth(context.options.depth, claim.prompt, context.lastAutoTier);
-    const route = TIER_ROUTES[tier];
+    const owner = await readRoute(startedAt);
+    if (owner !== null && 'state' in owner) return owner;
+    if (owner !== null && owner.refusal !== null) {
+      log(`the owner's AI route refused the request (${owner.refusal}), nothing ran`);
+      return closeBeforeAnswer(startedAt, owner.refusal);
+    }
+    const providers = owner?.providers ?? deps.providers;
+    const tier = clampTier(tierForDepth(context.options.depth, claim.prompt, context.lastAutoTier), owner?.allowedTiers ?? []);
+    const route = (owner?.routes ?? TIER_ROUTES)[tier];
     const begun = await retryDbCall(() => deps.rpc.begin(claim.requestId, tier, route.provider, route.model), {
       what: 'begin',
       log,
@@ -496,7 +523,7 @@ export function startTurn(deps: TurnDeps, claim: Claim): TurnHandle {
       return { state: 'skipped', errorCode: null };
     }
     if (begun.outcome !== 'made') return closeUnbegun(startedAt, begun, 'begin');
-    log(`started tier=${tier} provider=${route.provider} model=${route.model} depth=${context.options.depth}`);
+    log(`started tier=${tier} provider=${route.provider} model=${route.model} depth=${context.options.depth}${owner === null ? '' : ` mode=${owner.mode ?? '-'}`}`);
 
     const streamer = createStreamer(deps.rpc, claim.requestId, stopSwitch, deps.now, log);
     const flushTimer = setInterval(() => streamer.tick(), STREAM_FLUSH_MS);
@@ -509,13 +536,16 @@ export function startTurn(deps: TurnDeps, claim: Claim): TurnHandle {
       clearInterval(flushTimer);
       clearTimeout(timeLimit);
     };
-    const prepared = await prepareTurn(prepareDeps, { claim, context, tier, signal: controller.signal });
+    // The app-key month's allowance left is a cap on this answer too (Phase 30).
+    const budgetUsd = owner?.capRemainingUsd === null || owner === null ? deps.budgetUsd : Math.min(deps.budgetUsd, owner.capRemainingUsd);
+    const turnPrepareDeps: PrepareDeps = owner === null ? prepareDeps : { ...prepareDeps, providers, routes: owner.routes, budgetUsd };
+    const prepared = await prepareTurn(turnPrepareDeps, { claim, context, tier, signal: controller.signal });
     if (prepared.kind !== 'ready') {
       stopTimers();
       return closeBeforeAnswer(startedAt, stopped.code ?? (prepared.kind === 'failed' ? prepared.errorCode : 'cli_error'));
     }
     streamer.add(prepared.leadText);
-    const collected = await answer(prepared, route.model, deps.providers[route.provider], streamer);
+    const collected = await answer(prepared, route.model, providers[route.provider], streamer);
     stopTimers();
     if (collected.thrown !== null) log(`the provider failed: ${messageOf(collected.thrown.error)}`);
     await streamer.drain();

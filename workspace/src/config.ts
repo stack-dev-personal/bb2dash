@@ -32,6 +32,10 @@ export const PATHS = Object.freeze({
   turnCwd: '/app/turn',
   runnerDbUrlSecret: '/run/secrets/workspace_runner_db_url',
   oauthTokenSecret: '/run/secrets/claude_oauth_token',
+  /** Phase 30, optional: the app's own Anthropic API key, for owners in app_key mode. */
+  anthropicAppKeySecret: '/run/secrets/anthropic_app_api_key',
+  /** Phase 30, optional: the runner's sealed-box key pairs by key_id, JSON (`secrets/keys.ts`). */
+  aiBoxKeysSecret: '/run/secrets/workspace_ai_box_keys',
   /** The CA the pooler's certificate is verified against, unless DB_CA_FILE_ENV names another file. */
   dbCaFile: '/app/certs/prod-ca.crt',
 });
@@ -137,6 +141,12 @@ export const PLAN_MIN_TURN_BUDGET_USD = 0.1;
 export const BACKGROUND_TURN_BUDGET_USD = 0.05;
 /** The planning model is the cheap tier's. */
 export const PLAN_MODEL = 'haiku';
+/**
+ * `WORKSPACE_AI_ROUTER` (Phase 30): `on` routes every request and job by its owner's AI mode
+ * (migration 263 must be applied); anything else, or unset, keeps the operator's CLI path for every turn,
+ * as before Phase 30. Off by default so an image built from this code changes nothing until the cut-over.
+ */
+export const AI_ROUTER_ENV = 'WORKSPACE_AI_ROUTER';
 /** `WORKSPACE_MEMORY_JOBS`: `on` asks for memory jobs too; anything else, or unset, is off. */
 export const MEMORY_JOBS_ENV = 'WORKSPACE_MEMORY_JOBS';
 

@@ -24,7 +24,8 @@ import type { JobClaim, JobKind, WorkspaceRpc } from './db.js';
 import { messageOf } from './errors.js';
 import type { ReadPrompt } from './prompts.js';
 import type { Providers } from './providers/index.js';
-import type { ResultEvent, TurnInput } from './providers/types.js';
+import type { Provider, ResultEvent, TurnInput } from './providers/types.js';
+import type { AiRouter } from './ai-route.js';
 import { TIER_ROUTES } from './tiers.js';
 
 export const ROLLING_SUMMARY_MAX_CHARS = 3_000;
@@ -52,6 +53,11 @@ export interface JobRunnerDeps {
   readonly now: () => number;
   readonly log: (line: string) => void;
   readonly newMarker?: () => string;
+  /**
+   * Phase 30: whose job it is and how it is paid for. Absent, every job runs on `providers` as before (the
+   * operator's CLI path); present, the job's owner's route decides, and a refused route fails the job.
+   */
+  readonly router?: AiRouter;
 }
 
 export interface JobRunner {
@@ -79,11 +85,11 @@ interface Collected {
   readonly result: ResultEvent | null;
 }
 
-async function collect(deps: JobRunnerDeps, input: TurnInput, signal: AbortSignal): Promise<Collected> {
+async function collect(deps: JobRunnerDeps, provider: Provider, input: TurnInput, signal: AbortSignal): Promise<Collected> {
   let text = '';
   let result: ResultEvent | null = null;
   try {
-    for await (const event of deps.providers[TIER_ROUTES.low.provider].runTurn(input, signal)) {
+    for await (const event of provider.runTurn(input, signal)) {
       if (event.type === 'delta') text += event.text;
       else if (event.type === 'result') result = event;
     }
@@ -112,6 +118,24 @@ export function createJobRunner(deps: JobRunnerDeps): JobRunner {
 
   return {
     async run(job, signal) {
+      let provider: Provider = deps.providers[TIER_ROUTES.low.provider];
+      if (deps.router !== undefined) {
+        let route;
+        try {
+          route = await deps.router.forJob(job.conversationId);
+        } catch (error) {
+          // Not routed (the database failed, or the lease is gone): nothing ran, so no failure is counted.
+          deps.log(`job ${job.kind} conversation=${job.conversationId} not routed, released: ${messageOf(error)}`);
+          await finish(job, 'released', null);
+          return 'released';
+        }
+        if (route.refusal !== null) {
+          deps.log(`job ${job.kind} conversation=${job.conversationId} refused by its owner's AI route (${route.refusal})`);
+          await finish(job, 'failed', null);
+          return 'failed';
+        }
+        provider = route.providers[route.routes.low.provider];
+      }
       const started = deps.now();
       const own = new AbortController();
       let timedOut = false;
@@ -132,7 +156,7 @@ export function createJobRunner(deps: JobRunnerDeps): JobRunner {
       };
       let collected: Collected;
       try {
-        collected = await collect(deps, input, own.signal);
+        collected = await collect(deps, provider, input, own.signal);
       } finally {
         clearTimeout(timer);
         signal.removeEventListener('abort', relay);

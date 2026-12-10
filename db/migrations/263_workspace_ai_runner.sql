@@ -14,7 +14,7 @@
 --        A request: state 'claimed' and claimed_by = the runner. A background job (rolling summary or memory
 --        note, 196/199): the conversation's job lease is held by '<kind>:<runner>' and is under 5 minutes old.
 --   2. workspace_ai_route(runner, request, conversation) -> jsonb
---        { owner_id, mode, model_tiers, cap_remaining_usd_micros, secret, refusal }. With mode 'byok' the
+--        { owner_id, mode, model_tiers, cap_remaining_usd_micros, secret, refusal, prices }. With mode 'byok' the
 --        secret is { id, key_id, ciphertext (base64) }: the sealed box only the runner's private key opens;
 --        each hand-over is a user_secret_uses row and stamps last_used_at. refusal is null, or the error code
 --        the runner closes the request with: 'provider_not_configured' (no mode, no key, an invalid key, a mode
@@ -156,7 +156,16 @@ begin
     'model_tiers', to_jsonb(coalesce(v_tiers, array[]::text[])),
     'cap_remaining_usd_micros', v_remaining,
     'secret', v_payload,
-    'refusal', v_refusal);
+    'refusal', v_refusal,
+    -- The list prices in force, so the runner can hold a turn to its budget while it runs. The money that
+    -- is recorded is still costed here, by workspace_ai_usage_put.
+    'prices', (select coalesce(jsonb_object_agg(p.model, jsonb_build_object(
+                         'input', p.input_usd_per_mtok, 'output', p.output_usd_per_mtok,
+                         'cache_write', p.cache_write_usd_per_mtok, 'cache_read', p.cache_read_usd_per_mtok,
+                         'long_threshold', p.long_context_threshold_tokens,
+                         'long_input', p.long_input_usd_per_mtok, 'long_output', p.long_output_usd_per_mtok)), '{}'::jsonb)
+                 from public.ai_model_prices p
+                where p.effective_from = public.ai_price_row(p.model)));
 end $$;
 
 comment on function public.workspace_ai_route(text, bigint, uuid) is
