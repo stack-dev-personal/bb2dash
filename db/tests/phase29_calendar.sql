@@ -1,18 +1,27 @@
 -- bb2dash :: db/tests/phase29_calendar.sql
 -- Phase 29's calendar feed (253): one secret link per user, only its hash stored, only the owner's work
--- served, reset revokes. One transaction, rolled back. Local: scripts/phase29-localdb.sh.
+-- served, reset revokes. On Phase 28's chain (240-249). One transaction, rolled back. Local: scripts/phase29-localdb.sh.
 \set ON_ERROR_STOP on
 begin;
 
-insert into public.courses (id, owner_id, code) values
-  ('10000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-0000000000f1', 'IST.445'),
-  ('10000000-0000-4000-8000-000000000002', '00000000-0000-4000-8000-0000000000b1', 'ECN.304');
-insert into public.assignments (id, owner_id, course_id, title, due_at, due_date, event_start, event_end) values
-  ('IST.445/quiz-01', '00000000-0000-4000-8000-0000000000f1', '10000000-0000-4000-8000-000000000001', 'Quiz 1', now() + interval '3 days', null, null, null),
-  ('IST.445/paper',   '00000000-0000-4000-8000-0000000000f1', '10000000-0000-4000-8000-000000000001', 'Paper', null, current_date + 10, null, null),
-  ('IST.445/exam',    '00000000-0000-4000-8000-0000000000f1', '10000000-0000-4000-8000-000000000001', 'Exam', null, null, now() + interval '20 days', now() + interval '20 days 2 hours'),
-  ('IST.445/old',     '00000000-0000-4000-8000-0000000000f1', '10000000-0000-4000-8000-000000000001', 'Old', now() - interval '60 days', null, null, null),
-  ('ECN.304/ps-1',    '00000000-0000-4000-8000-0000000000b1', '10000000-0000-4000-8000-000000000002', 'PS 1', now() + interval '2 days', null, null, null);
+-- Two accounts through the sign-up gate (240, bridge off 249). Both use the course id IST.445: course ids
+-- are per account (246).
+insert into public.invite_codes (code, max_uses) values ('PHASE29CAL', 5) on conflict do nothing;
+insert into auth.users (id, email, aud, role, raw_user_meta_data) values
+  ('00000000-0000-4000-8000-0000000000f1', 'fakestudent1@syr.edu', 'authenticated', 'authenticated', '{"invite_code":"PHASE29CAL"}'),
+  ('00000000-0000-4000-8000-0000000000b1', 'studentb@syr.edu', 'authenticated', 'authenticated', '{"invite_code":"PHASE29CAL"}')
+on conflict (id) do nothing;
+insert into public.courses (owner_id, id, term_id, bb_course_id, subject, number, section, title_bb, title_short) values
+  ('00000000-0000-4000-8000-0000000000f1', 'IST.445', 'FALL26', 'IST.445.M001.FALL26', 'IST', '445', 'M001', 'Managing Information Systems Projects', 'IST 445'),
+  ('00000000-0000-4000-8000-0000000000b1', 'IST.445', 'FALL26', 'IST.445.M001.FALL26', 'IST', '445', 'M001', 'Managing Information Systems Projects', 'IST 445'),
+  ('00000000-0000-4000-8000-0000000000b1', 'ECN.304', 'FALL26', 'ECN.304.M001.FALL26', 'ECN', '304', 'M001', 'Economics', 'ECN 304');
+insert into public.assignments (owner_id, id, course_id, title, type, due_at, due_date, event_start, event_end) values
+  ('00000000-0000-4000-8000-0000000000f1', 'IST.445/quiz-01', 'IST.445', 'Quiz 1', 'quiz', now() + interval '3 days', null, null, null),
+  ('00000000-0000-4000-8000-0000000000f1', 'IST.445/paper',   'IST.445', 'Paper', 'paper', null, current_date + 10, null, null),
+  ('00000000-0000-4000-8000-0000000000f1', 'IST.445/exam',    'IST.445', 'Exam', 'exam', null, null, now() + interval '20 days', now() + interval '20 days 2 hours'),
+  ('00000000-0000-4000-8000-0000000000f1', 'IST.445/old',     'IST.445', 'Old', 'quiz', now() - interval '60 days', null, null, null),
+  ('00000000-0000-4000-8000-0000000000b1', 'IST.445/quiz-01', 'IST.445', 'B''s quiz', 'quiz', now() + interval '4 days', null, null, null),
+  ('00000000-0000-4000-8000-0000000000b1', 'ECN.304/ps-1',    'ECN.304', 'PS 1', 'homework', now() + interval '2 days', null, null, null);
 
 create temp table t (k text primary key, v text);
 grant all on t to public;
@@ -41,10 +50,12 @@ declare v_tok text := (select v from t where k = 'tok');
 begin
   assert (select count(*) from public.calendar_feed_events(v_tok)) = 3, 'three dated items in the window, not the old one';
   assert (select array_agg(summary order by summary) from public.calendar_feed_events(v_tok))::text
-       = '{"IST.445: Exam","IST.445: Paper","IST.445: Quiz 1"}', 'summaries';
+       = '{"IST 445: Exam","IST 445: Paper","IST 445: Quiz 1"}', 'summaries';
   assert (select all_day from public.calendar_feed_events(v_tok) where uid = 'IST.445/paper@bb2dash') = current_date + 10, 'date-only is all-day';
   assert (select ends_at - starts_at from public.calendar_feed_events(v_tok) where uid = 'IST.445/exam@bb2dash') = interval '2 hours', 'exam has its span';
-  assert (select count(*) from public.calendar_feed_events(v_tok) where course = 'ECN.304') = 0, 'never another student''s work';
+  assert (select count(*) from public.calendar_feed_events(v_tok) where course = 'ECN 304') = 0, 'never another student''s work';
+  assert (select count(*) from public.calendar_feed_events(v_tok) where summary like '%B''s quiz%') = 0,
+    'B''s row under the same course id is not served';
   assert (select count(*) from public.calendar_feed_events('x' || substr(v_tok, 2))) = 0, 'a wrong token serves nothing';
   assert (select count(*) from public.calendar_feed_events('short')) = 0, 'a malformed token serves nothing';
   begin perform public.calendar_feed_reset(); assert false, 'anon reset';
@@ -70,5 +81,5 @@ do $$ begin
 end $$;
 reset role;
 
-\echo 'phase29_calendar: all assertions passed'
+\echo 'phase29_calendar: PASS'
 rollback;

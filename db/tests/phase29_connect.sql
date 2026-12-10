@@ -1,18 +1,25 @@
 -- bb2dash :: db/tests/phase29_connect.sql
--- Phase 29 (250-252) against Phase 30's 260: the credential put, the sign-in job and relay, the worker's
--- functions, disconnect, the sweep, and who may do what. One transaction, rolled back.
--- Local: scripts/phase29-localdb.sh <260 file>. Users: a1 Stack (allow-listed by 250), f1 the seeded fake
--- student, b1 a student who is not allow-listed. No real credential: ciphertexts are random bytes.
+-- Phase 29 (250-252) on Phase 28's chain (240-249) and Phase 30's 260: the credential put, the sign-in job
+-- and relay, the worker's functions, disconnect, the sweep, and who may do what. One transaction, rolled back.
+-- Local: scripts/phase29-localdb.sh. Users: Stack (app_owner(), allow-listed by 250), f1 the seeded fake
+-- student, b1 a student who is not allow-listed; f1 and b1 sign up through 240's invite gate here.
+-- No real credential: ciphertexts are random bytes.
 \set ON_ERROR_STOP on
 begin;
 
--- Fixture: the worker's key and the fake student on the allow-list.
+-- Fixture: two accounts through the sign-up gate (240; the bridge is off, 249), the worker's key, and the
+-- fake student on the allow-list.
+insert into public.invite_codes (code, max_uses) values ('PHASE29TEST', 5) on conflict do nothing;
+insert into auth.users (id, email, aud, role, raw_user_meta_data) values
+  ('00000000-0000-4000-8000-0000000000f1', 'fakestudent1@syr.edu', 'authenticated', 'authenticated', '{"invite_code":"PHASE29TEST"}'),
+  ('00000000-0000-4000-8000-0000000000b1', 'studentb@syr.edu', 'authenticated', 'authenticated', '{"invite_code":"PHASE29TEST"}')
+on conflict (id) do nothing;
 insert into public.bb_credential_keys (key_id, public_key, active) values ('bb-v1', extensions.gen_random_bytes(32), true);
 insert into public.bb_connect_allowlist (owner_id, reason) values ('00000000-0000-4000-8000-0000000000f1', 'seeded fake student');
-insert into public.terms values ('SP27', 'Spring 2027', current_date - 10, current_date + 100);
+insert into public.terms (id, name, start_date, end_date) values ('TEST29', 'Phase 29 test term', current_date - 10, current_date + 100);
 
 do $$ begin
-  assert (select count(*) from public.bb_connect_allowlist where owner_id = '00000000-0000-4000-8000-0000000000a1') = 1,
+  assert (select count(*) from public.bb_connect_allowlist where owner_id = public.app_owner()) = 1,
     '250 allow-lists Stack by email';
   assert length((select fingerprint from public.bb_credential_keys)) = 16, 'fingerprint is 16 hex';
 end $$;
@@ -145,7 +152,7 @@ do $$ begin
 end $$;
 
 -- Expiry, a stale code and an abandoned job.
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000a1"}', true);
+select set_config('request.jwt.claims', json_build_object('sub', public.app_owner())::text, true);
 set local role authenticated;
 insert into t select 'job3', public.bb_credential_put(extensions.gen_random_bytes(80), 'bb-v1', 'em***')::text;
 reset role;
@@ -155,7 +162,7 @@ do $$ begin
   perform public.connect_publish((select v::uuid from t where k = 'job3'), 'w1@test', 'mfa_code_needed');
 end $$;
 reset role;
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000a1"}', true);
+select set_config('request.jwt.claims', json_build_object('sub', public.app_owner())::text, true);
 set local role authenticated;
 select public.bb_login_submit_code((select v::uuid from t where k = 'job3'), '654321');
 reset role;
@@ -164,12 +171,12 @@ declare r record;
 begin
   update public.bb_login_jobs set mfa_code_expires_at = now() - interval '1 second', claimed_at = now() - interval '11 minutes'
    where id = (select v::uuid from t where k = 'job3');
-  update public.bb_connections set password_expires_at = now() - interval '1 minute' where owner_id = '00000000-0000-4000-8000-0000000000a1';
+  update public.bb_connections set password_expires_at = now() - interval '1 minute' where owner_id = public.app_owner();
   select * into r from public.bb_connect_sweep();
   assert r.expired = 1 and r.codes_cleared = 1 and r.jobs_abandoned = 1, format('sweep counts %s', r);
   assert (select state from public.bb_login_jobs where id = (select v::uuid from t where k = 'job3')) = 'error', 'abandoned job closed';
-  assert (select status from public.bb_connections where owner_id = '00000000-0000-4000-8000-0000000000a1') = 'needs_signin', 'asks to sign in';
-  assert (select ciphertext from public.user_secrets where owner_id = '00000000-0000-4000-8000-0000000000a1' order by created_at desc limit 1) is null,
+  assert (select status from public.bb_connections where owner_id = public.app_owner()) = 'needs_signin', 'asks to sign in';
+  assert (select ciphertext from public.user_secrets where owner_id = public.app_owner() order by created_at desc limit 1) is null,
     'expired ciphertext dropped';
 end $$;
 
@@ -211,5 +218,5 @@ do $$ begin
   assert (select count(*) from public.bb_credential_events where owner_id = '00000000-0000-4000-8000-0000000000f1') = 0, 'events gone';
 end $$;
 
-\echo 'phase29_connect: all assertions passed'
+\echo 'phase29_connect: PASS'
 rollback;

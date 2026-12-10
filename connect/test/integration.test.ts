@@ -5,8 +5,9 @@
  *   site → number relayed through bb_login_jobs → "phone" approves → connected → disconnect → wipe.
  * Then the canary must be nowhere: not in any table, not in the logs, not in the profile.
  *
- * Needs a local Postgres with 260 + 250-252 applied (scripts/phase29-localdb.sh leaves the database
- * bb2dash_phase29 behind) and PHASE29_TEST_DB_URL pointing at it as a superuser. Skipped otherwise.
+ * Needs Phase 28's local chain with 260 and 250-254 applied (scripts/phase29-localdb.sh leaves it running on
+ * 127.0.0.1:54322) and PHASE29_TEST_DB_URL pointing at it as a superuser
+ * (postgresql://supabase_admin:postgres@127.0.0.1:54322/postgres). Skipped otherwise.
  */
 
 import fs from 'node:fs/promises';
@@ -16,7 +17,8 @@ import path from 'node:path';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { pgConnectRpc } from '../src/db.js';
+import { pgConnectRpc, pgIngestRpc } from '../src/db.js';
+import { INGEST_DEFAULTS, runIngestOnce, type CrawlPage } from '../src/ingest.js';
 import { chromiumBrowserPort } from '../src/main.js';
 import { fingerprintOf, generateKeyPair, sealPassword } from '../src/sealed.js';
 import { checkKeys, runOnce } from '../src/worker.js';
@@ -36,6 +38,12 @@ describe.skipIf(!DSN)('fake student end to end (local Postgres, real Chromium)',
   beforeAll(async () => {
     admin = new pg.Client({ connectionString: DSN });
     await admin.connect();
+    // The fake student signs up through 240's invite gate once (the bridge is off, 249).
+    await admin.query(`insert into public.invite_codes (code, max_uses) values ('PHASE29INT', 100) on conflict do nothing`);
+    await admin.query(
+      `insert into auth.users (id, email, aud, role, raw_user_meta_data)
+       values ($1, 'fakestudent1@syr.edu', 'authenticated', 'authenticated', '{"invite_code":"PHASE29INT"}')
+       on conflict (id) do nothing`, [FAKE]);
     // A clean slate for the fake student and a fresh worker key.
     await admin.query('delete from public.bb_login_jobs; delete from public.bb_credential_events; delete from public.bb_connections; delete from public.user_secrets; delete from public.bb_credential_keys');
     await admin.query(`insert into public.bb_connect_allowlist (owner_id, reason) values ($1, 'seeded fake student') on conflict do nothing`, [FAKE]);
@@ -47,6 +55,9 @@ describe.skipIf(!DSN)('fake student end to end (local Postgres, real Chromium)',
   });
 
   afterAll(async () => {
+    // Leave the database as the SQL suites expect it: no worker key, no fake student (its rows cascade).
+    await admin?.query('delete from public.bb_credential_keys').catch(() => undefined);
+    await admin?.query('delete from auth.users where id = $1', [FAKE]).catch(() => undefined);
     await runnerPool?.end();
     await admin?.end();
     await idp?.close();
@@ -142,4 +153,73 @@ describe.skipIf(!DSN)('fake student end to end (local Postgres, real Chromium)',
     const events = await admin.query<{ e: string }>(`select string_agg(event, ',' order by id) as e from public.bb_credential_events where owner_id = $1`, [FAKE]);
     expect(events.rows[0]?.e).toBe('stored,used,signin_ok,revoked,profile_wiped');
   }, 90_000);
+
+  it('crawls for the student under their own run: the row lands as theirs, the request closes done', async () => {
+    const RUN = 'aaaaaaaa-2900-4000-8000-0000000000e1';
+    // A clean queue for the fake student, an active term, and a connected Blackboard.
+    await admin.query(`delete from public.bb_raw where owner_id = $1`, [FAKE]);
+    await admin.query(`delete from public.agent_requests where owner_id = $1`, [FAKE]);
+    await admin.query(`delete from public.sync_runs where owner_id = $1`, [FAKE]);
+    await admin.query(
+      `insert into public.term_enrollments (owner_id, term_id, status, activated_at) values ($1, 'FALL26', 'active', now())
+       on conflict (owner_id, term_id) do update set status = 'active'`, [FAKE]);
+    await admin.query(
+      `insert into public.bb_connections (owner_id, status) values ($1, 'connected')
+       on conflict (owner_id) do update set status = 'connected'`, [FAKE]);
+    // The operator's queued sync: the connect worker must leave it to the sync container.
+    const op = await admin.query<{ id: string }>(
+      `insert into public.agent_requests (owner_id, kind, scope, state, params, note)
+       values (public.app_owner(), 'sync', 'all', 'queued', '{"trigger":"just"}', 'operator (connect test)') returning id`);
+
+    await admin.query('begin');
+    await admin.query(`select set_config('request.jwt.claims', $1, true)`, [JSON.stringify({ sub: FAKE })]);
+    await admin.query('set local role authenticated');
+    const req = await admin.query<{ id: string }>('select public.bb_ingest_request() as id');
+    await admin.query('commit');
+
+    // The page: whoAmI answers a Blackboard id; the "crawler" posts one calendar row through bb_raw_put as
+    // anon (the publishable key's role), then the fold is simulated by closing the run.
+    const anon = new pg.Client({ connectionString: DSN, options: '-c role=anon' });
+    await anon.connect();
+    const page: CrawlPage = {
+      currentUrl: () => 'https://blackboard.syracuse.edu/ultra/',
+      goto: async () => undefined,
+      addScriptTag: async () => undefined,
+      evaluateScript: async () => undefined,
+      evaluate: (async (fn: { name: string }, arg: { runId?: string; termName?: string }) => {
+        if (fn.name === 'crawlerInstalled') return true;
+        if (fn.name === 'whoAmI') return '_4242_1';
+        expect(arg.termName).toBe('Fall 2026');
+        await anon.query(`select public.bb_raw_put($1, 'calendar', null, '{"items":[]}'::jsonb)`, [arg.runId]);
+        await admin.query(`update public.sync_runs set status = 'ok', finished_at = now() where run_id = $1`, [arg.runId]);
+        return { run_id: arg.runId, log: [['calendar', 201]] };
+      }) as CrawlPage['evaluate'],
+    };
+    const ingestLogs: string[] = [];
+    const result = await runIngestOnce({
+      rpc: pgIngestRpc(runnerPool, 'connect@test'),
+      open: async () => ({ probe: async () => 'alive', crawl: page, close: async () => undefined }),
+      clock: { now: () => Date.now(), sleep: (ms: number) => new Promise<void>((r) => setTimeout(r, ms)) },
+      log: (l) => ingestLogs.push(l),
+      config: {
+        ...INGEST_DEFAULTS, foldPollMs: 50, foldWaitMs: 5_000,
+        blackboardOrigin: 'https://blackboard.syracuse.edu', supabaseUrl: 'https://example.invalid',
+        anonKey: 'sb_publishable_test', crawlerPath: '/dev/null', readSource: async () => '',
+      },
+      mintRunId: () => RUN,
+    });
+    await anon.end();
+
+    expect(result).toEqual({ requestId: String(req.rows[0]?.id), outcome: 'done' });
+    expect(ingestLogs.join('\n')).not.toContain('_4242_1');
+    const raw = await admin.query(`select owner_id from public.bb_raw where run_id = $1`, [RUN]);
+    expect(raw.rows).toEqual([{ owner_id: FAKE }]);
+    const run = await admin.query(`select owner_id from public.sync_runs where run_id = $1`, [RUN]);
+    expect(run.rows).toEqual([{ owner_id: FAKE }]);
+    const closed = await admin.query(`select state, result->'lines' as lines from public.agent_requests where id = $1`, [req.rows[0]?.id]);
+    expect(closed.rows[0]).toEqual({ state: 'done', lines: ['crawled 1 rows from Blackboard'] });
+    const opState = await admin.query(`select state from public.agent_requests where id = $1`, [op.rows[0]?.id]);
+    expect(opState.rows[0]?.state).toBe('queued');
+    await admin.query(`delete from public.agent_requests where id = $1`, [op.rows[0]?.id]);
+  }, 30_000);
 });

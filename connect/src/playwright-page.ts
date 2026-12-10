@@ -15,6 +15,7 @@ import type { BrowserContext, Page } from 'playwright';
 
 import { SELECTORS, type SelectorName, type Snapshot } from './entra.js';
 import type { SignInPage } from './driver.js';
+import type { CrawlPage } from './ingest.js';
 
 const FIELD_SELECTOR = { email: SELECTORS.email, password: SELECTORS.password, code: SELECTORS.code } as const;
 const ACTION_TIMEOUT_MS = 10_000;
@@ -101,6 +102,23 @@ export function playwrightSignInPage(context: BrowserContext, page: Page, probeU
       } catch {
         return 'error';
       }
+    },
+  };
+}
+
+/** The Playwright side of the crawl step's `CrawlPage` (ingest.ts), on the tenant's own page. */
+export function playwrightCrawlPage(page: Page): CrawlPage {
+  return {
+    currentUrl: () => page.url(),
+    async goto(url) {
+      await page.goto(url, { waitUntil: 'domcontentloaded', timeout: SETTLE_TIMEOUT_MS * 3 });
+    },
+    async addScriptTag(scriptPath) {
+      await page.addScriptTag({ path: scriptPath }).catch(() => undefined);
+    },
+    evaluate: (fn, arg) => page.evaluate(fn as never, arg) as never,
+    async evaluateScript(source) {
+      await page.evaluate(source);
     },
   };
 }

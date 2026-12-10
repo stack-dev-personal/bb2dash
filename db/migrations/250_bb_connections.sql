@@ -54,7 +54,7 @@ create table public.bb_credential_events (
   event     text not null check (event in (
               'stored', 'used', 'signin_ok', 'already_signed_in', 'bad_username', 'bad_password',
               'mfa_denied', 'mfa_timeout', 'needs_window', 'signin_error', 'revoked', 'expired',
-              'profile_wiped')),
+              'profile_wiped', 'session_lapsed')),
   actor     text not null check (actor in ('user', 'worker', 'sweep')),
   at        timestamptz not null default now()
 );

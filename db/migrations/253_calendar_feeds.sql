@@ -8,8 +8,9 @@
 -- never needs it back, it only compares, so here a hash is the right tool. "Reset link" revokes the old
 -- one and issues a new one.
 --
--- Depends on Phase 28's tenancy (contract v1): assignments.owner_id, and courses.code as the display key
--- with courses (owner_id, id) unique. The feed reads only the token's owner's rows.
+-- Depends on Phase 28's tenancy (contract v3): assignments.owner_id, and courses keyed (owner_id, id) with
+-- text ids (246). The course label is subject and number ('IST 445'), as calendar-push writes it (060).
+-- The feed reads only the token's owner's rows.
 
 create table public.calendar_feeds (
   owner_id        uuid primary key default auth.uid() references auth.users (id) on delete cascade,
@@ -71,11 +72,11 @@ begin
   end if;
   return query
   select a.id || '@bb2dash',
-         c.code || ': ' || a.title,
+         c.subject || ' ' || c.number || ': ' || a.title,
          coalesce(a.event_start, a.due_at),
          coalesce(a.event_end, a.event_start, a.due_at),
          case when coalesce(a.event_start, a.due_at) is null then a.due_date end,
-         c.code
+         c.subject || ' ' || c.number
     from public.assignments a
     join public.courses c on c.owner_id = a.owner_id and c.id = a.course_id
    where a.owner_id = v_owner

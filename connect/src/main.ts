@@ -7,6 +7,10 @@
  *   CONNECT_PROFILE_ROOT   (default /home/pwuser/connect-profiles)          one directory per tenant
  *   CONNECT_RUNNER_NAME    (default connect@<hostname>)
  *   CONNECT_POLL_MS        (default 5000)
+ *   SB_ANON_KEY            or the file /run/secrets/supabase_publishable_key  the in-page crawler's posts
+ *   SUPABASE_URL           (default the bb2dash project)
+ *   BB_CRAWLER_PATH        (default /app/ingest/bb_crawler.js)
+ *   CONNECT_INGEST         (default on; "0" turns the crawl step off and leaves student syncs queued)
  *
  * It refuses to start with Playwright's API logging on, or with a key file that disagrees with the
  * database's fingerprints. It never prints the DSN, a key or anything a job decrypts.
@@ -18,9 +22,10 @@ import os from 'node:os';
 import pg from 'pg';
 import { chromium } from 'playwright';
 
-import { pgConnectRpc } from './db.js';
+import { pgConnectRpc, pgIngestRpc } from './db.js';
 import { assertQuietEnvironment, DEFAULT_CONFIG } from './driver.js';
-import { playwrightSignInPage, profileDirFor, quietProfile, wipeProfile } from './playwright-page.js';
+import { assertPublishableKey, INGEST_DEFAULTS, runIngestOnce, type IngestSession } from './ingest.js';
+import { playwrightCrawlPage, playwrightSignInPage, profileDirFor, quietProfile, wipeProfile } from './playwright-page.js';
 import { loadKeyPairs } from './sealed.js';
 import { checkKeys, runOnce, type BrowserPort } from './worker.js';
 
@@ -28,6 +33,18 @@ async function secret(envName: string, file: string): Promise<string> {
   const direct = process.env[envName];
   if (direct) return direct.trim();
   return (await fs.readFile(file, 'utf8')).replace(/^﻿/, '').trim();
+}
+
+export const DEFAULT_SUPABASE_URL = 'https://goultdzqcavefcgnifdy.supabase.co';
+
+/** The same tenant profile, opened for a crawl: the probe and the page the crawler runs in. */
+export async function openIngestSession(root: string, probeUrl: string, ownerId: string): Promise<IngestSession> {
+  const dir = profileDirFor(root, ownerId);
+  await quietProfile(dir);
+  const context = await chromium.launchPersistentContext(dir, { headless: true });
+  const page = context.pages()[0] ?? (await context.newPage());
+  const signIn = playwrightSignInPage(context, page, probeUrl);
+  return { probe: () => signIn.probe(), crawl: playwrightCrawlPage(page), close: () => context.close() };
 }
 
 export function chromiumBrowserPort(root: string, probeUrl: string): BrowserPort {
@@ -54,16 +71,40 @@ async function main(): Promise<void> {
   pool.on('error', () => log('connect: database connection error'));
   const rpc = pgConnectRpc(pool, runner);
   await checkKeys(rpc, keys);
-  const browser = chromiumBrowserPort(
-    process.env.CONNECT_PROFILE_ROOT ?? '/home/pwuser/connect-profiles',
-    `${DEFAULT_CONFIG.blackboardOrigin}/learn/api/public/v1/users/me`,
-  );
+  const profileRoot = process.env.CONNECT_PROFILE_ROOT ?? '/home/pwuser/connect-profiles';
+  const probeUrl = `${DEFAULT_CONFIG.blackboardOrigin}/learn/api/public/v1/users/me`;
+  const browser = chromiumBrowserPort(profileRoot, probeUrl);
   const clock = { now: () => Date.now(), sleep: (ms: number) => new Promise<void>((r) => setTimeout(r, ms)) };
+  const ingestOn = process.env.CONNECT_INGEST !== '0';
+  const anonKey = ingestOn ? await secret('SB_ANON_KEY', '/run/secrets/supabase_publishable_key') : '';
+  if (ingestOn) assertPublishableKey(anonKey);
+  const ingest = ingestOn
+    ? {
+        rpc: pgIngestRpc(pool, runner),
+        open: (ownerId: string) => openIngestSession(profileRoot, probeUrl, ownerId),
+        clock,
+        log,
+        config: {
+          ...INGEST_DEFAULTS,
+          blackboardOrigin: DEFAULT_CONFIG.blackboardOrigin,
+          supabaseUrl: process.env.SUPABASE_URL ?? DEFAULT_SUPABASE_URL,
+          anonKey,
+          crawlerPath: process.env.BB_CRAWLER_PATH ?? '/app/ingest/bb_crawler.js',
+          readSource: (p: string) => fs.readFile(p, 'utf8'),
+        },
+      }
+    : null;
   log(`connect: ${runner} up with ${keys.size} key(s)`);
   for (;;) {
     try {
+      // Sign-in and wipe jobs first: a student is waiting on the page for them.
       const done = await runOnce({ rpc, browser, keys, clock, log });
-      if (done) log(`connect: ${done.kind} ${done.jobId}: ${done.outcome}`);
+      if (done) {
+        log(`connect: ${done.kind} ${done.jobId}: ${done.outcome}`);
+        continue;
+      }
+      const crawled = ingest ? await runIngestOnce(ingest) : null;
+      if (crawled) log(`connect: sync ${crawled.requestId}: ${crawled.outcome}`);
       else await clock.sleep(pollMs);
     } catch (error) {
       log(`connect: job loop error: ${error instanceof Error ? error.name : 'unknown'}`);
