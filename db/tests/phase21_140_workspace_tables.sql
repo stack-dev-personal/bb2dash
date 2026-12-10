@@ -79,7 +79,8 @@ begin
                       || case when a.attnotnull then ' not null' else '' end, ', ' order by a.attnum)
       into v_got
       from pg_attribute a
-     where a.attrelid = to_regclass('public.' || r.rel) and a.attnum > 0 and not a.attisdropped;
+     where a.attrelid = to_regclass('public.' || r.rel) and a.attnum > 0 and not a.attisdropped
+       and a.attname <> 'owner_id';   -- Phase 28 (241) adds it; phase28_tenancy_isolation tests it
     -- Migration 143 adds one column after the view's four, and unit 143 holds the five; 202 adds
     -- two more after those, and unit 202 holds the seven. This unit runs on both sides of each
     -- apply, so it accepts 140's four alone, followed by 143's column, or followed by 143's and
@@ -108,7 +109,8 @@ begin
       into v_got
       from pg_attrdef d
       join pg_attribute a on a.attrelid = d.adrelid and a.attnum = d.adnum
-     where d.adrelid = to_regclass('public.' || r.rel);
+     where d.adrelid = to_regclass('public.' || r.rel)
+       and a.attname <> 'owner_id';   -- Phase 28 (241)
     if v_got is distinct from r.want then
       v_fail := v_fail || format('%s defaults are [%s]', r.rel, v_got);
     end if;
@@ -157,9 +159,11 @@ begin
   select string_agg(p.policyname, ', ' order by p.policyname collate "C") into v_got
     from pg_policies p
    where p.schemaname = 'public' and p.tablename like 'workspace\_%'
-     and coalesce(p.qual, '') || ' ' || coalesce(p.with_check, '') not like '%app_owner()%';
+     -- Phase 28 (243): runner health is readable by every account on purpose
+     and p.tablename not in ('workspace_runner_heartbeat', 'workspace_ingest_heartbeat', 'workspace_runner_beats')
+     and coalesce(p.qual, '') || ' ' || coalesce(p.with_check, '') not like '%owner_id = ( SELECT auth.uid() AS uid)%';  -- Phase 28 (243)
   if v_got is not null then
-    v_fail := v_fail || format('these policies do not name app_owner(): %s', v_got);
+    v_fail := v_fail || format('these policies do not test owner_id = auth.uid(): %s', v_got);
   end if;
   if not exists (select 1 from pg_policies p
                   where p.schemaname = 'public' and p.policyname = 'workspace_messages_owner_insert'
@@ -189,9 +193,12 @@ begin
     from pg_constraint k
     join pg_class c on c.oid = k.conrelid
     join pg_class fc on fc.oid = k.confrelid
-    join pg_attribute a on a.attrelid = k.conrelid and a.attnum = k.conkey[1]
+    -- Phase 28 (242): keys are (owner_id, <column>); name the last column, and leave out the
+    -- owner's own key to auth.users.
+    join pg_attribute a on a.attrelid = k.conrelid and a.attnum = k.conkey[cardinality(k.conkey)]
    where k.contype = 'f' and c.relnamespace = 'public'::regnamespace
-     and c.relname in ('workspace_messages', 'workspace_requests');
+     and c.relname in ('workspace_messages', 'workspace_requests')
+     and fc.relnamespace = 'public'::regnamespace;
   v_want :=
     'workspace_messages.conversation_id->workspace_conversations:c, '
     'workspace_messages.parent_message_id->workspace_messages:n, '

@@ -1,0 +1,442 @@
+-- bb2dash :: db/tests/phase28_tenancy_isolation.sql
+-- Phase 28 (tenancy foundation, migrations 240-244): two accounts, A and B, cannot see, change,
+-- reference or delete each other's rows, or Stack's.
+--
+-- RUN IT where 240-244 are applied and the session may write auth.users and tenancy_settings: the
+-- local test database (scripts/tenancy-localdb.sh, as `postgres`) or a Supabase branch. Not on prod
+-- as db_test_runner: that role cannot create accounts, by design. One transaction, rolled back.
+--
+-- What it proves, each as a numbered check:
+--   1  sign-up gate: bridge on refuses a second account; wrong domain and missing invite refused
+--   2  every owned table, read as A, holds no row whose owner is not A (generic over the catalog)
+--   3  every view, read as a brand-new account C, returns nothing of A's, B's or Stack's
+--   4  A cannot insert a row owned by B, nor move its own row to B
+--   5  A cannot update or delete B's rows (0 rows touched)
+--   6  A cannot point a child row at B's parent (composite keys, 242), and cannot tell B's id from
+--      a missing one
+--   7  anon reads nothing and cannot insert into bb_raw; bb_raw_put only into an open run, as the
+--      run's owner; a signed-in caller only into its own run
+--   8  the operator-only definer functions refuse B
+--   9  Storage: B cannot read A's object or write into A's prefix; anon cannot write into any
+--      account's prefix
+--  10  catalog guards: RLS on every owned table, no anon policy in public, the definer functions
+--      reachable by anon/authenticated are exactly the reviewed list
+--  11  deleting account A deletes every row A owns and nothing of B's
+
+begin;
+
+-- ------------------------------------------------------------------------------------------
+-- helpers
+-- ------------------------------------------------------------------------------------------
+create function pg_temp.t28_as(p_sub uuid) returns void language plpgsql as $$
+begin
+  perform set_config('request.jwt.claim.sub', coalesce(p_sub::text, ''), true);
+  perform set_config('request.jwt.claims',
+                     case when p_sub is null then '{"role":"anon"}'
+                          else json_build_object('sub', p_sub, 'role', 'authenticated')::text end, true);
+end $$;
+
+-- Run p_sql as p_role with sub p_sub: 'ok:<rows>' or '<sqlstate> <message>'.
+create function pg_temp.t28_try(p_role text, p_sub uuid, p_sql text) returns text
+  language plpgsql as $$
+declare n bigint; v text;
+begin
+  perform pg_temp.t28_as(p_sub);
+  execute format('set local role %I', p_role);
+  begin
+    execute p_sql;
+    get diagnostics n = row_count;
+    v := 'ok:' || n;
+  exception when others then
+    v := sqlstate || ' ' || sqlerrm;
+  end;
+  reset role;
+  perform pg_temp.t28_as(null);
+  return v;
+end $$;
+
+-- A scalar read as p_role / p_sub.
+create function pg_temp.t28_val(p_role text, p_sub uuid, p_sql text) returns text
+  language plpgsql as $$
+declare v text;
+begin
+  perform pg_temp.t28_as(p_sub);
+  execute format('set local role %I', p_role);
+  begin
+    execute p_sql into v;
+  exception when others then
+    v := 'ERR ' || sqlstate || ' ' || sqlerrm;
+  end;
+  reset role;
+  perform pg_temp.t28_as(null);
+  return v;
+end $$;
+
+-- ------------------------------------------------------------------------------------------
+-- 1. sign-up gate
+-- ------------------------------------------------------------------------------------------
+do $$
+declare v_fail text[] := '{}';
+begin
+  insert into public.invite_codes (code, max_uses) values ('PHASE28TEST', 3);
+
+  -- bridge on: a second account is refused
+  begin
+    insert into auth.users (id, email, aud, role, raw_user_meta_data)
+    values ('a28a0000-0000-4000-8000-00000000000a', 'alice28@syr.edu', 'authenticated', 'authenticated',
+            '{"invite_code":"PHASE28TEST"}');
+    v_fail := v_fail || 'bridge on let a second account in'::text;
+  exception when insufficient_privilege then null;
+  end;
+
+  update public.tenancy_settings set single_tenant_bridge = false where id;
+
+  begin
+    insert into auth.users (id, email, aud, role, raw_user_meta_data)
+    values ('a28a0000-0000-4000-8000-0000000000ee', 'eve28@gmail.com', 'authenticated', 'authenticated',
+            '{"invite_code":"PHASE28TEST"}');
+    v_fail := v_fail || 'a non-syr.edu email was accepted'::text;
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    insert into auth.users (id, email, aud, role)
+    values ('a28a0000-0000-4000-8000-0000000000ef', 'eve28@syr.edu', 'authenticated', 'authenticated');
+    v_fail := v_fail || 'sign-up with no invite code was accepted'::text;
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    insert into auth.users (id, email, aud, role, raw_user_meta_data)
+    values ('a28a0000-0000-4000-8000-0000000000f0', 'eve29@syr.edu', 'authenticated', 'authenticated',
+            '{"invite_code":"NOSUCHCODE1"}');
+    v_fail := v_fail || 'sign-up with an unknown invite code was accepted'::text;
+  exception when insufficient_privilege then null;
+  end;
+
+  insert into auth.users (id, email, aud, role, raw_user_meta_data) values
+    ('a28a0000-0000-4000-8000-00000000000a', 'alice28@syr.edu', 'authenticated', 'authenticated', '{"invite_code":"phase28test"}'),
+    ('a28a0000-0000-4000-8000-00000000000b', 'bob28@syr.edu',   'authenticated', 'authenticated', '{"invite_code":"PHASE28TEST"}'),
+    ('a28a0000-0000-4000-8000-00000000000c', 'carol28@syr.edu', 'authenticated', 'authenticated', '{"invite_code":"PHASE28TEST"}');
+
+  begin
+    insert into auth.users (id, email, aud, role, raw_user_meta_data)
+    values ('a28a0000-0000-4000-8000-0000000000f1', 'dan28@syr.edu', 'authenticated', 'authenticated',
+            '{"invite_code":"PHASE28TEST"}');
+    v_fail := v_fail || 'an invite code was used past max_uses'::text;
+  exception when insufficient_privilege then null;
+  end;
+
+  if (select count(*) from public.profiles where id in ('a28a0000-0000-4000-8000-00000000000a',
+       'a28a0000-0000-4000-8000-00000000000b', 'a28a0000-0000-4000-8000-00000000000c') and not is_operator) <> 3 then
+    v_fail := v_fail || 'A, B and C did not get non-operator profiles'::text;
+  end if;
+
+  -- with the bridge off, a write that names no owner and has no user fails instead of landing as Stack
+  begin
+    insert into public.planner_events (kind, title, starts_at, ends_at) values ('event', 'x', now(), now() + interval '1 hour');
+    v_fail := v_fail || 'bridge off: an ownerless insert did not fail'::text;
+  exception when not_null_violation or unique_violation or undefined_column then null;
+  end;
+
+  if cardinality(v_fail) > 0 then raise exception 'FAIL phase28 (1): %', array_to_string(v_fail, '; '); end if;
+end $$;
+
+-- ------------------------------------------------------------------------------------------
+-- seed: A and B each write their own rows through their own row security
+-- ------------------------------------------------------------------------------------------
+do $$
+declare v text; u uuid; c text; s text;
+begin
+  foreach s in array array['a', 'b'] loop
+    u := ('a28a0000-0000-4000-8000-00000000000' || s)::uuid;
+    c := upper(s) || '28.101';
+    foreach v in array array[
+      format($q$insert into public.courses (id, term_id, bb_course_id, subject, number, section, title_bb, title_short, kind, source)
+                values (%L, 'FALL26', %L, %L, '101', 'M001', 'Test', 'Test', 'lecture', 'syllabus')$q$,
+             c, c || '.M001.FALL26', upper(s) || '28'),
+      format($q$insert into public.assignments (id, course_id, title, type, source) values (%L, %L, 'Essay', 'paper', 'syllabus')$q$,
+             c || '/essay', c),
+      format($q$insert into public.assignment_progress (assignment_id, status) values (%L, 'in_progress')$q$, c || '/essay'),
+      format($q$insert into public.workspace_conversations (title) values (%L)$q$, 'chat ' || s),
+      format($q$insert into public.planner_events (kind, course_id, title, starts_at, ends_at)
+                values ('event', %L, 'study', now(), now() + interval '1 hour')$q$, c)
+    ] loop
+      if pg_temp.t28_try('authenticated', u, v) not like 'ok:1' then
+        raise exception 'FAIL phase28 (seed %): % -> %', s, left(v, 60), pg_temp.t28_try('authenticated', u, v);
+      end if;
+    end loop;
+  end loop;
+end $$;
+
+-- ------------------------------------------------------------------------------------------
+-- 2. every owned table, read as A, shows only A's rows; and A sees its own
+-- ------------------------------------------------------------------------------------------
+do $$
+declare
+  a uuid := 'a28a0000-0000-4000-8000-00000000000a';
+  r record; v text; v_fail text[] := '{}';
+begin
+  for r in select c.relname from pg_class c
+            where c.relnamespace = 'public'::regnamespace and c.relkind = 'r'
+              and exists (select 1 from pg_attribute x where x.attrelid = c.oid and x.attname = 'owner_id')
+            order by 1 loop
+    v := pg_temp.t28_val('authenticated', a,
+           format('select count(*) from public.%I where owner_id is distinct from %L', r.relname, a));
+    if v <> '0' and v not like 'ERR 42501%' then
+      v_fail := v_fail || format('%s: %s', r.relname, v);
+    end if;
+  end loop;
+  if pg_temp.t28_val('authenticated', a, 'select count(*) from public.courses') <> '1' then
+    v_fail := v_fail || 'A does not see exactly its one course'::text;
+  end if;
+  if pg_temp.t28_val('authenticated', a, 'select count(*) from public.assignment_progress') <> '1' then
+    v_fail := v_fail || 'A does not see exactly its one progress row'::text;
+  end if;
+  if pg_temp.t28_val('authenticated', a, 'select count(*) from public.profiles') <> '1' then
+    v_fail := v_fail || 'A sees a profile other than its own'::text;
+  end if;
+  if pg_temp.t28_val('authenticated', a, 'select count(*) from public.invite_codes') not like 'ERR 42501%' then
+    v_fail := v_fail || 'A can read invite_codes'::text;
+  end if;
+  if cardinality(v_fail) > 0 then raise exception 'FAIL phase28 (2): %', array_to_string(v_fail, '; '); end if;
+end $$;
+
+-- ------------------------------------------------------------------------------------------
+-- 3. every view, read as C (no rows of its own), returns nothing of anyone else's
+-- ------------------------------------------------------------------------------------------
+do $$
+declare
+  cc uuid := 'a28a0000-0000-4000-8000-00000000000c';
+  r record; v text; v_fail text[] := '{}';
+  -- aggregate status views: one row of counts over C's own (empty) rows; checked by value below
+  v_status_views text[] := array['v_workspace_index_status', 'v_workspace_status'];
+begin
+  for r in select c.relname from pg_class c
+            where c.relnamespace = 'public'::regnamespace and c.relkind in ('v', 'm') order by 1 loop
+    continue when r.relname = any (v_status_views);
+    v := pg_temp.t28_val('authenticated', cc, format('select count(*) from public.%I', r.relname));
+    if v <> '0' and v not like 'ERR 42501%' then
+      v_fail := v_fail || format('%s: %s', r.relname, v);
+    end if;
+  end loop;
+  v := pg_temp.t28_val('authenticated', cc,
+         'select concat_ws(''|'', course_units_indexed, course_files_text_pending, uploads_indexed, memory_indexed) from public.v_workspace_index_status');
+  if v <> '0|0|0|0' then v_fail := v_fail || format('v_workspace_index_status: %s', v); end if;
+  v := pg_temp.t28_val('authenticated', cc, 'select open_requests::text from public.v_workspace_status');
+  if v <> '0' then v_fail := v_fail || format('v_workspace_status.open_requests: %s', v); end if;
+  if cardinality(v_fail) > 0 then raise exception 'FAIL phase28 (3): %', array_to_string(v_fail, '; '); end if;
+end $$;
+
+-- ------------------------------------------------------------------------------------------
+-- 4 and 5. A cannot write as B, move its row to B, or touch B's rows
+-- ------------------------------------------------------------------------------------------
+do $$
+declare
+  a uuid := 'a28a0000-0000-4000-8000-00000000000a';
+  b uuid := 'a28a0000-0000-4000-8000-00000000000b';
+  v text; v_fail text[] := '{}';
+begin
+  v := pg_temp.t28_try('authenticated', a, format(
+         $q$insert into public.workspace_conversations (title, owner_id) values ('x', %L)$q$, b));
+  if v not like '42501%' then v_fail := v_fail || format('4a insert owned by B: %s', v); end if;
+  v := pg_temp.t28_try('authenticated', a, format(
+         $q$update public.courses set owner_id = %L where id = 'A28.101'$q$, b));
+  if v not like '42501%' then v_fail := v_fail || format('4b move own course to B: %s', v); end if;
+
+  v := pg_temp.t28_try('authenticated', a, $q$update public.assignment_progress set status = 'submitted' where assignment_id = 'B28.101/essay'$q$);
+  if v <> 'ok:0' then v_fail := v_fail || format('5a update B progress: %s', v); end if;
+  v := pg_temp.t28_try('authenticated', a, $q$delete from public.courses where id = 'B28.101'$q$);
+  if v <> 'ok:0' then v_fail := v_fail || format('5b delete B course: %s', v); end if;
+  v := pg_temp.t28_try('authenticated', a, $q$update public.courses set title_short = 'pwned'$q$);
+  if v <> 'ok:1' then v_fail := v_fail || format('5c blanket update touched other rows: %s', v); end if;
+  if (select title_short from public.courses where id = 'B28.101') <> 'Test' then
+    v_fail := v_fail || '5d B course changed'::text;
+  end if;
+  if (select count(*) from public.courses where title_short = 'pwned') <> 1 then
+    v_fail := v_fail || '5e A''s blanket update reached Stack''s or B''s courses'::text;
+  end if;
+  if cardinality(v_fail) > 0 then raise exception 'FAIL phase28 (4/5): %', array_to_string(v_fail, '; '); end if;
+end $$;
+
+-- ------------------------------------------------------------------------------------------
+-- 6. composite keys: no child of A's may point at B's parent; B's id looks like a missing one
+-- ------------------------------------------------------------------------------------------
+do $$
+declare
+  a uuid := 'a28a0000-0000-4000-8000-00000000000a';
+  v_b text; v_none text; v text; v_fail text[] := '{}';
+begin
+  v_b := pg_temp.t28_try('authenticated', a,
+           $q$insert into public.assignments (id, course_id, title, type, source) values ('A28.101/x', 'B28.101', 'x', 'paper', 'syllabus')$q$);
+  v_none := pg_temp.t28_try('authenticated', a,
+           $q$insert into public.assignments (id, course_id, title, type, source) values ('A28.101/y', 'NO.SUCH', 'x', 'paper', 'syllabus')$q$);
+  if v_b not like '23503%' then v_fail := v_fail || format('6a child of B course: %s', v_b); end if;
+  if split_part(v_b, ' ', 1) <> split_part(v_none, ' ', 1) then
+    v_fail := v_fail || format('6b B''s id and a missing id answer differently: %s / %s', v_b, v_none);
+  end if;
+  v := pg_temp.t28_try('authenticated', a,
+         $q$insert into public.planner_events (kind, course_id, title, starts_at, ends_at) values ('event', 'ECN.304', 'x', now(), now() + interval '1 hour')$q$);
+  if v not like '23503%' then v_fail := v_fail || format('6c child of Stack course: %s', v); end if;
+  v := pg_temp.t28_try('authenticated', a, format(
+         $q$insert into public.workspace_messages (conversation_id, role, content, finished) values (%L, 'user', 'hi', true)$q$,
+         (select id from public.workspace_conversations where title = 'chat b')));
+  if v not like '23503%' and v not like '42501%' then v_fail := v_fail || format('6d message into B conversation: %s', v); end if;
+  if cardinality(v_fail) > 0 then raise exception 'FAIL phase28 (6): %', array_to_string(v_fail, '; '); end if;
+end $$;
+
+-- ------------------------------------------------------------------------------------------
+-- 7. anon and bb_raw
+-- ------------------------------------------------------------------------------------------
+do $$
+declare
+  a uuid := 'a28a0000-0000-4000-8000-00000000000a';
+  b uuid := 'a28a0000-0000-4000-8000-00000000000b';
+  run_a uuid := 'f28f0000-0000-4000-8000-00000000000a';
+  v text; v_fail text[] := '{}';
+begin
+  insert into public.agent_requests (kind, state, run_id, claimed_at, claimed_by, owner_id)
+  values ('sync', 'claimed', run_a, now(), 'phase28-test', a);
+
+  v := pg_temp.t28_val('anon', null, 'select count(*) from public.courses');
+  if v <> '0' and v not like 'ERR 42501%' then v_fail := v_fail || format('7a anon reads courses: %s', v); end if;
+  v := pg_temp.t28_try('anon', null,
+         format($q$insert into public.bb_raw (run_id, kind, payload) values (%L, 'calendar', '{}')$q$, run_a));
+  if v not like '42501%' then v_fail := v_fail || format('7b anon direct bb_raw insert: %s', v); end if;
+  v := pg_temp.t28_try('authenticated', a,
+         format($q$insert into public.bb_raw (run_id, kind, payload) values (%L, 'calendar', '{}')$q$, run_a));
+  if v not like '42501%' then v_fail := v_fail || format('7c signed-in direct bb_raw insert: %s', v); end if;
+  v := pg_temp.t28_try('anon', null,
+         $q$select public.bb_raw_put('f28f0000-0000-4000-8000-0000000000ff', 'calendar', null, '{}')$q$);
+  if v not like '42501%' then v_fail := v_fail || format('7d put into an unregistered run: %s', v); end if;
+  v := pg_temp.t28_try('anon', null,
+         format($q$select public.bb_raw_put(%L, 'calendar', null, '{"k":1}')$q$, run_a));
+  if v <> 'ok:1' then v_fail := v_fail || format('7e anon put into an open run: %s', v); end if;
+  if (select owner_id from public.bb_raw where run_id = run_a and kind = 'calendar') is distinct from a then
+    v_fail := v_fail || '7f the put row is not owned by the run''s owner'::text;
+  end if;
+  v := pg_temp.t28_try('authenticated', b,
+         format($q$select public.bb_raw_put(%L, 'course', 'X', '{}')$q$, run_a));
+  if v not like '42501%' then v_fail := v_fail || format('7g B puts into A''s run: %s', v); end if;
+  v := pg_temp.t28_try('authenticated', a,
+         format($q$select public.bb_raw_put(%L, 'course', 'A28.101.M001.FALL26', '{}')$q$, run_a));
+  if v <> 'ok:1' then v_fail := v_fail || format('7h A puts into its own run: %s', v); end if;
+  v := pg_temp.t28_val('authenticated', b, format('select count(*) from public.bb_raw where run_id = %L', run_a));
+  if v <> '0' then v_fail := v_fail || format('7i B reads A''s raw rows: %s', v); end if;
+  update public.agent_requests set state = 'done', finished_at = now() where run_id = run_a;
+  v := pg_temp.t28_try('anon', null,
+         format($q$select public.bb_raw_put(%L, 'announcements', null, '{}')$q$, run_a));
+  if v not like '42501%' then v_fail := v_fail || format('7j put after the run closed: %s', v); end if;
+  if cardinality(v_fail) > 0 then raise exception 'FAIL phase28 (7): %', array_to_string(v_fail, '; '); end if;
+end $$;
+
+-- ------------------------------------------------------------------------------------------
+-- 8. operator-only definer functions refuse B (they are scoped per owner in the second half)
+-- ------------------------------------------------------------------------------------------
+do $$
+declare
+  b uuid := 'a28a0000-0000-4000-8000-00000000000b';
+  v text; v_fail text[] := '{}'; f text;
+begin
+  foreach f in array array[
+    'select public.calendar_push_now()',
+    $q$select public.workspace_upload_retry(1, 'https://x', now())$q$,
+    'select public.workspace_document_delete(1, false)',
+    $q$select public.inbox_accept_question('x', 'x')$q$,
+    format($q$select public.workspace_ask_with(%L, 'hi', '{}')$q$,
+           (select id from public.workspace_conversations where title = 'chat b')),
+    $q$select public.workspace_upload_register(repeat('a', 64), 't', 'application/pdf', 1, 'https://x', now())$q$] loop
+    v := pg_temp.t28_try('authenticated', b, f);
+    if v not like '42501%' and v not like '42883%' and v not like 'P0001%refus%' and v not like '%owner%' then
+      v_fail := v_fail || format('%s -> %s', f, v);
+    end if;
+  end loop;
+  if cardinality(v_fail) > 0 then raise exception 'FAIL phase28 (8): %', array_to_string(v_fail, '; '); end if;
+end $$;
+
+-- ------------------------------------------------------------------------------------------
+-- 9. Storage
+-- ------------------------------------------------------------------------------------------
+do $$
+declare
+  a uuid := 'a28a0000-0000-4000-8000-00000000000a';
+  b uuid := 'a28a0000-0000-4000-8000-00000000000b';
+  v text; v_fail text[] := '{}';
+begin
+  v := pg_temp.t28_try('authenticated', a, format(
+         $q$insert into storage.objects (bucket_id, name) values ('bb-files', %L)$q$, a || '/A28.101/notes.pdf'));
+  if v <> 'ok:1' then v_fail := v_fail || format('9a A writes its own prefix: %s', v); end if;
+  v := pg_temp.t28_val('authenticated', b, format(
+         $q$select count(*) from storage.objects where bucket_id = 'bb-files' and name = %L$q$, a || '/A28.101/notes.pdf'));
+  if v <> '0' then v_fail := v_fail || format('9b B reads A''s object: %s', v); end if;
+  v := pg_temp.t28_try('authenticated', b, format(
+         $q$insert into storage.objects (bucket_id, name) values ('bb-files', %L)$q$, a || '/A28.101/planted.pdf'));
+  if v not like '42501%' then v_fail := v_fail || format('9c B writes into A''s prefix: %s', v); end if;
+  v := pg_temp.t28_try('anon', null, format(
+         $q$insert into storage.objects (bucket_id, name) values ('bb-files', %L)$q$, a || '/A28.101/anon.pdf'));
+  if v not like '42501%' then v_fail := v_fail || format('9d anon writes into A''s prefix: %s', v); end if;
+  v := pg_temp.t28_try('authenticated', b, format(
+         $q$insert into storage.objects (bucket_id, name) values ('workspace-uploads', %L)$q$, 'u/' || a || '/' || repeat('a', 64)));
+  if v not like '42501%' then v_fail := v_fail || format('9e B uploads into A''s workspace prefix: %s', v); end if;
+  v := pg_temp.t28_try('authenticated', b, format(
+         $q$insert into storage.objects (bucket_id, name) values ('workspace-uploads', %L)$q$, 'u/' || repeat('b', 64)));
+  if v not like '42501%' then v_fail := v_fail || format('9f B uses the legacy operator upload name: %s', v); end if;
+  v := pg_temp.t28_val('authenticated', b,
+         $q$select count(*) from storage.objects where bucket_id in ('bb-files', 'workspace-uploads')$q$);
+  if v <> '0' then v_fail := v_fail || format('9g B lists objects it does not own: %s', v); end if;
+  if cardinality(v_fail) > 0 then raise exception 'FAIL phase28 (9): %', array_to_string(v_fail, '; '); end if;
+end $$;
+
+-- ------------------------------------------------------------------------------------------
+-- 10. catalog guards
+-- ------------------------------------------------------------------------------------------
+do $$
+declare v text; v_fail text[] := '{}';
+begin
+  select string_agg(c.relname, ', ') into v from pg_class c
+   where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and not c.relrowsecurity;
+  if v is not null then v_fail := v_fail || format('RLS off: %s', v); end if;
+
+  select string_agg(tablename || '.' || policyname, ', ') into v from pg_policies
+   where schemaname = 'public' and 'anon' = any (roles);
+  if v is not null then v_fail := v_fail || format('anon policies: %s', v); end if;
+
+  -- definer functions anon or authenticated can call: exactly the reviewed list
+  select string_agg(p.proname, ', ' order by p.proname) into v from pg_proc p
+   where p.pronamespace = 'public'::regnamespace and p.prosecdef
+     and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute'));
+  if v is distinct from 'app_owner, bb_raw_put, calendar_push_now, inbox_accept_question, workspace_ask_with, '
+                        'workspace_document_delete, workspace_upload_register, workspace_upload_retry' then
+    v_fail := v_fail || format('definer functions reachable by users: %s', v);
+  end if;
+  select string_agg(p.proname, ', ' order by p.proname) into v from pg_proc p
+   where p.pronamespace = 'public'::regnamespace and p.prosecdef and has_function_privilege('anon', p.oid, 'execute');
+  if v is distinct from 'bb_raw_put' then v_fail := v_fail || format('definer functions anon can call: %s', v); end if;
+
+  if cardinality(v_fail) > 0 then raise exception 'FAIL phase28 (10): %', array_to_string(v_fail, '; '); end if;
+end $$;
+
+-- ------------------------------------------------------------------------------------------
+-- 11. deleting A deletes everything A owns and nothing else
+-- ------------------------------------------------------------------------------------------
+do $$
+declare
+  a uuid := 'a28a0000-0000-4000-8000-00000000000a';
+  b uuid := 'a28a0000-0000-4000-8000-00000000000b';
+  r record; n bigint; v_fail text[] := '{}'; v_b_before bigint; v_b_after bigint;
+begin
+  select count(*) into v_b_before from public.courses where owner_id = b;
+  delete from auth.users where id = a;
+  for r in select c.relname from pg_class c
+            where c.relnamespace = 'public'::regnamespace and c.relkind = 'r'
+              and exists (select 1 from pg_attribute x where x.attrelid = c.oid and x.attname = 'owner_id') loop
+    execute format('select count(*) from public.%I where owner_id = %L', r.relname, a) into n;
+    if n > 0 then v_fail := v_fail || format('%s keeps %s rows of A', r.relname, n); end if;
+  end loop;
+  select count(*) into v_b_after from public.courses where owner_id = b;
+  if v_b_after <> v_b_before or v_b_after <> 1 then v_fail := v_fail || 'B lost rows'::text; end if;
+  if exists (select 1 from public.profiles where id = a) then v_fail := v_fail || 'A''s profile survived'::text; end if;
+  if cardinality(v_fail) > 0 then raise exception 'FAIL phase28 (11): %', array_to_string(v_fail, '; '); end if;
+end $$;
+
+select 'phase28_tenancy_isolation: PASS' as result;
+
+rollback;

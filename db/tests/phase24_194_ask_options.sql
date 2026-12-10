@@ -110,8 +110,8 @@ begin
   select string_agg(p.policyname, ', ' order by p.policyname collate "C") into v_got
     from pg_policies p
    where p.schemaname = 'public' and p.tablename = any (v_tabs)
-     and coalesce(p.qual, '') || ' ' || coalesce(p.with_check, '') not like '%app_owner()%';
-  if v_got is not null then v_fail := v_fail || format('these policies do not name app_owner(): %s', v_got); end if;
+     and coalesce(p.qual, '') || ' ' || coalesce(p.with_check, '') not like '%owner_id = ( SELECT auth.uid() AS uid)%';  -- Phase 28 (243)
+  if v_got is not null then v_fail := v_fail || format('these policies do not test owner_id = auth.uid(): %s', v_got); end if;
 
   -- The function: definer, pinned, commented, authenticated alone.
   select p.prosecdef, l.lanname, pg_get_userbyid(p.proowner) as owner, coalesce(p.proconfig, '{}') as cfg,

@@ -225,8 +225,8 @@ begin
   end if;
   if not exists (select 1 from pg_policies p
                   where p.tablename = 'workspace_ingest_heartbeat' and p.cmd = 'SELECT'
-                    and coalesce(p.qual, '') like '%app_owner()%') then
-    v_fail := v_fail || 'the heartbeat table has no owner select policy'::text;
+                    and coalesce(p.qual, '') like '%profiles%auth.uid()%') then   -- Phase 28 (243): runner health, readable by every account
+    v_fail := v_fail || 'the heartbeat table has no select policy for accounts'::text;
   end if;
 
   if cardinality(v_fail) > 0 then

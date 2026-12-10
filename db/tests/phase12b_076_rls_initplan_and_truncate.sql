@@ -30,12 +30,13 @@ begin
     raise exception 'FAIL these policies still call auth.uid() per row: %', bare;
   end if;
 
-  -- And the 22 that were rewritten are all still there, still scoped to the owner.
+  -- And the 22 that were rewritten are all still there, still scoped to the owner
+  -- (Phase 28, 243: the owner is owner_id = (select auth.uid()), no longer app_owner()).
   if (select count(*) from pg_policies
-       where coalesce(qual, '') || ' ' || coalesce(with_check, '') like '%app_owner%') < 35 then
+       where coalesce(qual, '') || ' ' || coalesce(with_check, '') like '%owner_id = ( SELECT auth.uid() AS uid)%') < 35 then
     raise exception 'FAIL owner-scoped policies went missing: only % remain',
       (select count(*) from pg_policies
-        where coalesce(qual, '') || ' ' || coalesce(with_check, '') like '%app_owner%');
+        where coalesce(qual, '') || ' ' || coalesce(with_check, '') like '%owner_id = ( SELECT auth.uid() AS uid)%');
   end if;
 end $$;
 

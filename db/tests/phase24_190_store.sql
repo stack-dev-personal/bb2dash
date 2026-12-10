@@ -114,7 +114,8 @@ begin
     join pg_class cl on cl.oid = c.conrelid
    where c.conrelid in ('public.workspace_text_embeddings'::regclass,
                         'public.workspace_document_text'::regclass)
-     and c.contype = 'u';
+     and c.contype = 'u'
+     and c.conname not like '%\_owner\_key';   -- Phase 28 (242): the composite-key targets
   if v_got is distinct from
      'workspace_document_text UNIQUE (document_id, unit_kind, unit_no); '
      'workspace_text_embeddings UNIQUE (text_id, model, part_no)' then
@@ -161,9 +162,9 @@ begin
   select string_agg(p.policyname, ', ' order by p.policyname collate "C") into v_got
     from pg_policies p
    where p.schemaname = 'public' and p.tablename = any (v_tabs)
-     and coalesce(p.qual, '') || ' ' || coalesce(p.with_check, '') not like '%app_owner()%';
+     and coalesce(p.qual, '') || ' ' || coalesce(p.with_check, '') not like '%owner_id = ( SELECT auth.uid() AS uid)%';  -- Phase 28 (243)
   if v_got is not null then
-    v_fail := v_fail || format('these policies do not name app_owner(): %s', v_got);
+    v_fail := v_fail || format('these policies do not test owner_id = auth.uid(): %s', v_got);
   end if;
 
   -- anon, the three login roles and the test role's peers hold nothing on the three, on the table

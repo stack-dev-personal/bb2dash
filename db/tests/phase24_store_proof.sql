@@ -296,7 +296,7 @@ begin
 
   begin
     select string_agg(p.tablename || '|' || p.policyname || '|' || p.roles::text || '|' || p.cmd || '|'
-                      || case when (coalesce(p.qual, '') || ' ' || coalesce(p.with_check, '')) like '%app_owner%'
+                      || case when (coalesce(p.qual, '') || ' ' || coalesce(p.with_check, '')) like '%owner_id = ( SELECT auth.uid() AS uid)%'   -- Phase 28 (243)
                               then 't' else 'f' end,
                       ';' order by p.tablename collate "C", p.policyname collate "C") into v_got
       from pg_policies p

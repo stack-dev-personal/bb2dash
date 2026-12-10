@@ -62,7 +62,8 @@ begin
     into v_got
     from pg_attribute a
     left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
-   where a.attrelid = 'public.workspace_proposals'::regclass and a.attnum > 0 and not a.attisdropped;
+   where a.attrelid = 'public.workspace_proposals'::regclass and a.attnum > 0 and not a.attisdropped
+     and a.attname <> 'owner_id';   -- Phase 28 (241)
   if v_got is distinct from
      'id bigint not null, created_at timestamp with time zone not null = now(), '
      'expires_at timestamp with time zone not null = (now() + ''7 days''::interval), request_id bigint not null, '
@@ -86,7 +87,8 @@ begin
   select string_agg(regexp_replace(pg_get_indexdef(i.indexrelid), '^.* USING ', ''), ' | '
                     order by regexp_replace(pg_get_indexdef(i.indexrelid), '^.* USING ', '') collate "C")
     into v_got
-    from pg_index i where i.indrelid = 'public.workspace_proposals'::regclass;
+    from pg_index i where i.indrelid = 'public.workspace_proposals'::regclass
+     and pg_get_indexdef(i.indexrelid) not like '%(owner_id%';   -- Phase 28 (241, 242)
   if v_got is distinct from
      'btree (conversation_id) | btree (expires_at) WHERE (state = ''proposed''::text) | btree (id) | '
      'btree (request_id) | btree (request_id, target, row_id, field)' then

@@ -124,8 +124,8 @@ begin
   select string_agg(p.policyname, ', ' order by p.policyname collate "C") into v_got
     from pg_policies p
    where p.schemaname = 'public' and p.tablename = any (v_tabs)
-     and coalesce(p.qual, '') || ' ' || coalesce(p.with_check, '') not like '%app_owner()%';
-  if v_got is not null then v_fail := v_fail || format('these policies do not name app_owner(): %s', v_got); end if;
+     and coalesce(p.qual, '') || ' ' || coalesce(p.with_check, '') not like '%owner_id = ( SELECT auth.uid() AS uid)%';  -- Phase 28 (243)
+  if v_got is not null then v_fail := v_fail || format('these policies do not test owner_id = auth.uid(): %s', v_got); end if;
 
   -- No column of the trace tables could hold text.
   select string_agg(c.relname || '.' || a.attname, ', ' order by c.relname collate "C", a.attname collate "C")
