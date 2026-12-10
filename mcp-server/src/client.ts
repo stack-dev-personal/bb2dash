@@ -5,7 +5,10 @@
  * query with the same gte-small session that embedded the corpus and calls the
  * SQL functions from migrations 010–012. Point reads (one text unit, the course
  * list) go through PostgREST on `public`, which IS exposed on this project —
- * unlike the harness `rag` schema.
+ * unlike the harness `rag` schema. Since Phase 28's 249 every read is of one
+ * account: the operator's for this server's service key (search_files,
+ * materials_text, materials_courses), and the Workspace request's account in
+ * the batch (`request_id`).
  *
  * Every response row is validated before it reaches the model: a shape change
  * upstream surfaces as an error, not as silently empty fields.
@@ -112,11 +115,14 @@ export interface WorkspaceSearchRequest {
   limit: number;
   /** Null sends no floor. */
   minSimilarity: number | null;
+  /** 249: the Workspace request the runner is answering; its account is the one searched. */
+  requestId?: number;
 }
 
 export interface WorkspaceClient {
   searchWorkspace(request: WorkspaceSearchRequest, timeoutMs?: number): Promise<WorkspaceHit[]>;
-  readAttachment(kind: AttachmentKind, id: number, maxChars: number, timeoutMs?: number): Promise<AttachmentRead>;
+  /** With a request id (249) the read is that Workspace request's account's: another account's file reads as missing. */
+  readAttachment(kind: AttachmentKind, id: number, maxChars: number, timeoutMs?: number, requestId?: number): Promise<AttachmentRead>;
 }
 
 // ---------------------------------------------------------------- schemas
@@ -185,6 +191,8 @@ export interface SupabaseClientOptions {
 const SEARCH_PATH = '/functions/v1/search';
 const WORKSPACE_SEARCH_PATH = '/functions/v1/workspace-search';
 const ATTACHMENT_READ_PATH = '/rest/v1/rpc/workspace_attachment_read';
+/** 249: the read for the account of the Workspace request named. */
+const ATTACHMENT_READ_FOR_REQUEST_PATH = '/rest/v1/rpc/workspace_attachment_read_for_request';
 
 /**
  * PostgREST's own PGRST202 hint ("Perhaps you meant to call …") describes the
@@ -198,7 +206,9 @@ const MISSING_FUNCTION_HINT_SUPERSEDED =
   'No SQL function matched the call. This request asked for include_superseded, which needs db/migrations/021_matched_snippets.sql (p_include_superseded on all three search functions) and the v4 search Edge Function. Apply 021 and redeploy, or drop include_superseded to search with the older signature.';
 /** Rendered course id for a file with no course mapping. */
 export const UNASSIGNED_COURSE = '(unassigned)';
-const TEXT_SELECT = 'id,unit_kind,unit_no,text,char_count,bb_files(id,file_name,course_id,bucket,path)';
+/** 249: the point reads go through functions that read one account (db/migrations/249). */
+const MATERIALS_TEXT_PATH = '/rest/v1/rpc/materials_text';
+const MATERIALS_COURSES_PATH = '/rest/v1/rpc/materials_courses';
 
 export class SupabaseMaterialsClient implements MaterialsClient, WorkspaceClient {
   readonly description: string;
@@ -262,14 +272,19 @@ export class SupabaseMaterialsClient implements MaterialsClient, WorkspaceClient
   }
 
   async getText(textId: number): Promise<MaterialText | null> {
-    const query = `select=${TEXT_SELECT}&id=eq.${textId}&limit=1`;
-    const raw = await this.#request(`/rest/v1/bb_file_text?${query}`, { method: 'GET' });
+    // 249: through materials_text, which reads one account (the operator's, for this key), not
+    // the table, which the service key reads across every account.
+    const raw = await this.#request(MATERIALS_TEXT_PATH, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ p_text_id: textId }),
+    });
 
     const rows = z.array(textRow).safeParse(raw);
     if (!rows.success) {
       throw new ApiError(
-        'bb_file_text returned an unexpected shape.',
-        'Check that the bb_file_text → bb_files relationship still exists (migration 005) and that the select list in src/client.ts matches the columns.',
+        'materials_text returned an unexpected shape.',
+        'Check public.materials_text (db/migrations/249_tenancy_bridge_off.sql) against the textRow schema in src/client.ts.',
       );
     }
     const row = rows.data[0];
@@ -300,7 +315,12 @@ export class SupabaseMaterialsClient implements MaterialsClient, WorkspaceClient
   }
 
   async listCourses(): Promise<CourseRow[]> {
-    const raw = await this.#request('/rest/v1/courses?select=id,title_short,kind&order=id.asc', { method: 'GET' });
+    // 249: one account's courses (materials_courses), ordered by id.
+    const raw = await this.#request(MATERIALS_COURSES_PATH, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+    });
     const rows = z.array(courseRow).safeParse(raw);
     if (!rows.success) {
       throw new ApiError('courses returned an unexpected shape.', 'Check the columns id, title_short, kind on public.courses.');
@@ -316,6 +336,8 @@ export class SupabaseMaterialsClient implements MaterialsClient, WorkspaceClient
       limit: request.limit,
     };
     if (request.minSimilarity !== null) body['min_similarity'] = request.minSimilarity;
+    // 249: the search reads the account of the Workspace request the runner is answering.
+    if (request.requestId !== undefined) body['request_id'] = request.requestId;
 
     const raw = await this.#request(
       WORKSPACE_SEARCH_PATH,
@@ -342,13 +364,21 @@ export class SupabaseMaterialsClient implements MaterialsClient, WorkspaceClient
     });
   }
 
-  async readAttachment(kind: AttachmentKind, id: number, maxChars: number, timeoutMs?: number): Promise<AttachmentRead> {
+  async readAttachment(
+    kind: AttachmentKind,
+    id: number,
+    maxChars: number,
+    timeoutMs?: number,
+    requestId?: number,
+  ): Promise<AttachmentRead> {
+    const args: Record<string, unknown> = { p_kind: kind, p_id: id, p_max_chars: maxChars };
+    if (requestId !== undefined) args['p_request_id'] = requestId;
     const raw = await this.#request(
-      ATTACHMENT_READ_PATH,
+      requestId !== undefined ? ATTACHMENT_READ_FOR_REQUEST_PATH : ATTACHMENT_READ_PATH,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ p_kind: kind, p_id: id, p_max_chars: maxChars }),
+        body: JSON.stringify(args),
       },
       MISSING_FUNCTION_HINT,
       timeoutMs,

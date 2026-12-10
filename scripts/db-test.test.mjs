@@ -28,6 +28,7 @@ import {
   parseEnvFile,
   openClient,
   run,
+  ACT_AS_OWNER_SQL,
 } from './db-test.mjs';
 
 const FIXTURES = path.join(import.meta.dirname, 'fixtures', 'db-test');
@@ -615,8 +616,10 @@ test('a unit is sent as one simple-protocol query, loader text first', async () 
   });
   assert.equal(code, 0);
   assert.equal(factory.opened.length, 1);
-  assert.equal(factory.opened[0].queries.length, 1, 'one query per unit, not one per file');
-  assert.match(factory.opened[0].queries[0], /loader_marker[\s\S]*rollback/);
+  // Phase 28 (249): the session first acts as the owner (ACT_AS_OWNER_SQL), then the unit is one query.
+  assert.equal(factory.opened[0].queries.length, 2, 'the owner setting, then one query per unit, not one per file');
+  assert.equal(factory.opened[0].queries[0], ACT_AS_OWNER_SQL);
+  assert.match(factory.opened[0].queries[1], /loader_marker[\s\S]*rollback/);
   assert.deepEqual(out.lines, ['PASS  phase10a_stage_gradebook.sql', 'db-test: passed 1, failed 0, units 1']);
 });
 

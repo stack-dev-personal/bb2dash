@@ -110,7 +110,8 @@ begin
                     || case when a.attnotnull then ' nn' else '' end, ', ' order by a.attnum)
     into v_got
     from pg_attribute a
-   where a.attrelid = 'public.bb_material_history'::regclass and a.attnum > 0 and not a.attisdropped;
+   where a.attrelid = 'public.bb_material_history'::regclass and a.attnum > 0 and not a.attisdropped
+     and a.attname <> 'owner_id';   -- Phase 28 (241)
   if v_got is distinct from
      'id bigint nn, run_id uuid nn, course_id text nn, entity text nn, bb_item_id text nn, '
      'file_name text nn, bb_file_id bigint, change text nn, changed_fields text[], title text nn, '

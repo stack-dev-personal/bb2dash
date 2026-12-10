@@ -44,8 +44,12 @@
 // That header is a corpus-side construct (see PLAN_EMBEDDING_POC.md, chunking policy); prefixing
 // the query with it would push the query vector away from the passage vectors, not toward them.
 //
-// Runs with the service role, inside the function only: RLS on bb_text_embeddings is
-// insert-only for anon, so a publishable-key caller cannot read embeddings directly.
+// ONE ACCOUNT (Phase 28, migration 249). The function holds no service key. It forwards the
+// caller's own token to `search_files`, which runs the mode's SQL function for one account: the
+// signed-in caller's (the web app), or the operator's when the caller holds the service key (the
+// materials server in Claude Code and the apply container, the operator's own tools). An anon
+// token is refused by the grant (42501, answered 403). Before 249 every mode ran with the service
+// role, which row security does not scope.
 
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
@@ -72,11 +76,15 @@ const json = (body: unknown, status = 200) =>
 // One session per isolate — model load is the expensive part, reuse it across requests.
 const embedder = new Supabase.ai.Session(MODEL);
 
-const supabase = createClient(
-  Deno.env.get("SUPABASE_URL")!,
-  Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
-  { auth: { persistSession: false, autoRefreshToken: false } },
-);
+/** A client that speaks to the database as the caller: their token, their apikey, nothing of ours. */
+function callerClient(req: Request) {
+  const authorization = req.headers.get("authorization");
+  const apikey = req.headers.get("apikey") ?? Deno.env.get("SUPABASE_ANON_KEY")!;
+  return createClient(Deno.env.get("SUPABASE_URL")!, apikey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: { headers: authorization ? { Authorization: authorization } : {} },
+  });
+}
 
 async function embed(q: string): Promise<number[]> {
   const v = await embedder.run(q, { mean_pool: true, normalize: true });
@@ -159,51 +167,36 @@ Deno.serve(async (req: Request) => {
   if (superseded.error) return json({ error: superseded.error }, 400);
   const includeSuperseded = superseded.value;
 
-  // Optional RPC arguments are attached only when they carry a non-default value:
-  // postgrest-js serialises an explicit null, and an argument the deployed function
-  // does not declare makes PostgREST fail overload resolution (PGRST202) against a
-  // database that has not applied the matching migration yet — 012 for
-  // p_min_similarity, 021 for p_include_superseded.
-  const optional = (args: Record<string, unknown>): Record<string, unknown> =>
-    includeSuperseded ? { ...args, p_include_superseded: true } : args;
+  if (!req.headers.get("authorization")) {
+    return json({ error: "sign in first: no Authorization header" }, 401);
+  }
+  const supabase = callerClient(req);
 
   try {
     let results: unknown[] = [];
 
-    if (mode === "fts") {
-      const { data, error } = await supabase.rpc(
-        "search_file_text",
-        optional({ q, p_course: course, p_limit: limit }),
-      );
-      if (error) throw error;
-      results = data ?? [];
-    } else if (mode === "vector") {
-      const { data, error } = await supabase.rpc(
-        "match_file_text",
-        optional({
-          query_embedding: await embed(q),
-          p_model: MODEL,
-          p_course: course,
-          p_limit: Math.min(MAX_LIMIT * VECTOR_OVERFETCH, limit * VECTOR_OVERFETCH),
-        }),
-      );
-      if (error) throw error;
+    // One RPC for every mode (249). Its arguments are all named and all defaulted, so an absent
+    // floor or superseded switch is simply the SQL default.
+    const args: Record<string, unknown> = {
+      p_mode: mode,
+      p_q: mode === "vector" ? null : q,
+      p_query_embedding: mode === "fts" ? null : await embed(q),
+      p_model: MODEL,
+      p_course: course,
+      p_limit: mode === "vector" ? Math.min(MAX_LIMIT * VECTOR_OVERFETCH, limit * VECTOR_OVERFETCH) : limit,
+      p_include_superseded: includeSuperseded,
+    };
+    if (mode === "hybrid" && minSimilarity !== null) args.p_min_similarity = minSimilarity;
+    const { data, error } = await supabase.rpc("search_files", args);
+    if (error) throw error;
+
+    if (mode === "vector") {
       let rows = (data ?? []) as Array<{ text_id: number; similarity: number }>;
       if (minSimilarity !== null) {
         rows = rows.filter((r) => typeof r.similarity === "number" && r.similarity >= minSimilarity);
       }
       results = bestPartPerUnit(rows).slice(0, limit);
     } else {
-      const args: Record<string, unknown> = optional({
-        q,
-        query_embedding: await embed(q),
-        p_model: MODEL,
-        p_course: course,
-        p_limit: limit,
-      });
-      if (minSimilarity !== null) args.p_min_similarity = minSimilarity;
-      const { data, error } = await supabase.rpc("hybrid_search_file_text", args);
-      if (error) throw error;
       results = data ?? [];
     }
 
@@ -232,10 +225,10 @@ Deno.serve(async (req: Request) => {
         mode,
         q,
         course,
-        error: "search failed" + (e?.code ? ` (code ${e.code})` : ""),
+        error: e?.code === "42501" ? "not allowed to search" : "search failed" + (e?.code ? ` (code ${e.code})` : ""),
         code: e?.code ?? null,
       },
-      500,
+      e?.code === "42501" ? 403 : 500,
     );
   }
 });

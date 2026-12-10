@@ -61,7 +61,10 @@ async function runQuery(
 ): Promise<QueryAnswer> {
   try {
     const hits = await client.searchWorkspace(
-      { q: query.q, kinds: query.kinds, courses: query.courses, limit: request.limit, minSimilarity },
+      {
+        q: query.q, kinds: query.kinds, courses: query.courses, limit: request.limit, minSimilarity,
+        ...(request.request_id !== undefined ? { requestId: request.request_id } : {}),
+      },
       BATCH_CALL_TIMEOUT_MS,
     );
     return { ok: true, state: 'ok', hits };
@@ -78,9 +81,9 @@ function failedAttachment(kind: AttachmentKind, id: number): AttachmentRead {
   };
 }
 
-async function runAttachment(client: WorkspaceClient, attachment: BatchAttachment): Promise<AttachmentRead> {
+async function runAttachment(client: WorkspaceClient, attachment: BatchAttachment, requestId?: number): Promise<AttachmentRead> {
   try {
-    return await client.readAttachment(attachment.kind, attachment.id, attachment.max_chars, BATCH_CALL_TIMEOUT_MS);
+    return await client.readAttachment(attachment.kind, attachment.id, attachment.max_chars, BATCH_CALL_TIMEOUT_MS, requestId);
   } catch {
     return failedAttachment(attachment.kind, attachment.id);
   }
@@ -91,7 +94,7 @@ export async function runBatch(client: WorkspaceClient, request: BatchRequest, c
   const minSimilarity = request.min_similarity === undefined ? config.search.minSimilarity : request.min_similarity;
   const [queries, attachments] = await Promise.all([
     Promise.all(request.queries.map((query) => runQuery(client, query, request, minSimilarity))),
-    Promise.all(request.attachments.map((attachment) => runAttachment(client, attachment))),
+    Promise.all(request.attachments.map((attachment) => runAttachment(client, attachment, request.request_id))),
   ]);
   return { version: 1, queries, attachments };
 }

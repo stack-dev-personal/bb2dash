@@ -62,7 +62,8 @@ begin
     into v_got
     from pg_attribute a
     left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
-   where a.attrelid = 'public.workspace_proposals'::regclass and a.attnum > 0 and not a.attisdropped;
+   where a.attrelid = 'public.workspace_proposals'::regclass and a.attnum > 0 and not a.attisdropped
+     and a.attname <> 'owner_id';   -- Phase 28 (241)
   if v_got is distinct from
      'id bigint not null, created_at timestamp with time zone not null = now(), '
      'expires_at timestamp with time zone not null = (now() + ''7 days''::interval), request_id bigint not null, '
@@ -77,7 +78,7 @@ begin
   end if;
   select string_agg(p.policyname || ':' || p.cmd || ':' || array_to_string(p.roles, '+'), ', '
                     order by p.policyname) into v_got
-    from pg_policies p where p.schemaname = 'public' and p.tablename = 'workspace_proposals';
+    from pg_policies p where p.policyname not like '%\_tenant\_job' /* Phase 28 (247) */ and p.schemaname = 'public' and p.tablename = 'workspace_proposals';
   if v_got is distinct from
      'workspace_proposals_owner_select:SELECT:authenticated, workspace_proposals_owner_update:UPDATE:authenticated' then
     v_fail := v_fail || format('policies are [%s]', v_got);
@@ -86,7 +87,8 @@ begin
   select string_agg(regexp_replace(pg_get_indexdef(i.indexrelid), '^.* USING ', ''), ' | '
                     order by regexp_replace(pg_get_indexdef(i.indexrelid), '^.* USING ', '') collate "C")
     into v_got
-    from pg_index i where i.indrelid = 'public.workspace_proposals'::regclass;
+    from pg_index i where i.indrelid = 'public.workspace_proposals'::regclass
+     and pg_get_indexdef(i.indexrelid) not like '%(owner_id%';   -- Phase 28 (241, 242)
   if v_got is distinct from
      'btree (conversation_id) | btree (expires_at) WHERE (state = ''proposed''::text) | btree (id) | '
      'btree (request_id) | btree (request_id, target, row_id, field)' then

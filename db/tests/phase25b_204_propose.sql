@@ -116,7 +116,7 @@ begin
   end if;
 
   if not exists (select 1 from pg_proc p
-                  where p.oid = f::regprocedure and p.prosecdef and p.proowner = 'postgres'::regrole
+                  where p.oid = f::regprocedure and p.prosecdef and p.proowner in ('postgres'::regrole, 'tenant_job'::regrole) /* Phase 28 (247) */
                     and coalesce(p.proconfig, '{}') @> array['search_path=public, pg_temp']) then
     v_fail := v_fail || 'not a SECURITY DEFINER of postgres with search_path pinned'::text;
   end if;

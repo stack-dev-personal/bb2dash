@@ -50,7 +50,7 @@ const fixtureRoute: Route = (call) => {
       ? { status: 200, body: searchFunction.answer }
       : { status: 400, body: { error: 'bad body' } };
   }
-  if (call.url.endsWith('/rest/v1/rpc/workspace_attachment_read')) {
+  if (call.url.endsWith('/rest/v1/rpc/workspace_attachment_read') || call.url.endsWith('/rest/v1/rpc/workspace_attachment_read_for_request')) {
     const read = attachmentFixtures.find((a) => a.id === call.body.p_id && a.kind === call.body.p_kind);
     return read ? { status: 200, body: read } : { status: 404, body: {} };
   }
@@ -70,6 +70,33 @@ async function run(input: unknown, opts: { env?: Record<string, string>; route?:
   });
   return { code, out, err, calls };
 }
+
+describe('batch entry — one account (249)', () => {
+  it('names the request on every search and every attachment read', async () => {
+    const { code, calls } = await run(request);
+    expect(code).toBe(0);
+    const searches = calls.filter((c) => c.url.endsWith('/functions/v1/workspace-search'));
+    const reads = calls.filter((c) => c.url.includes('/rest/v1/rpc/workspace_attachment_read'));
+    expect(searches.length).toBe(request.queries.length);
+    expect(reads.length).toBe(request.attachments.length);
+    for (const s of searches) expect(s.body.request_id).toBe(request.request_id);
+    for (const r of reads) {
+      expect(r.url.endsWith('/rest/v1/rpc/workspace_attachment_read_for_request')).toBe(true);
+      expect(r.body.p_request_id).toBe(request.request_id);
+    }
+  });
+
+  it('without a request id, calls as before 249 (and names none)', async () => {
+    const { request_id: _dropped, ...older } = request;
+    const { code, calls } = await run(older);
+    expect(code).toBe(0);
+    for (const c of calls) {
+      expect(c.body?.request_id).toBeUndefined();
+      expect(c.body?.p_request_id).toBeUndefined();
+      expect(c.url.endsWith('_for_request')).toBe(false);
+    }
+  });
+});
 
 describe('batch entry — the answer', () => {
   it('matches the PM fixture', async () => {
@@ -107,6 +134,7 @@ describe('batch entry — the answer', () => {
     const { calls } = await run(request);
     const second = calls.find((c) => c.body?.q === 'lab report 2 rubric');
     expect(second?.body).toEqual({
+      request_id: 5001,
       q: 'lab report 2 rubric',
       kinds: ['material'],
       courses: null,
@@ -115,12 +143,12 @@ describe('batch entry — the answer', () => {
     });
   });
 
-  it('reads each attachment through workspace_attachment_read with its cap', async () => {
+  it('reads each attachment through workspace_attachment_read_for_request with its cap (249)', async () => {
     const { calls } = await run(request);
-    const reads = calls.filter((c) => c.url.endsWith('/rest/v1/rpc/workspace_attachment_read'));
+    const reads = calls.filter((c) => c.url.endsWith('/rest/v1/rpc/workspace_attachment_read_for_request'));
     expect(reads.map((c) => c.body)).toEqual([
-      { p_kind: 'file', p_id: 412, p_max_chars: 96000 },
-      { p_kind: 'upload', p_id: 17, p_max_chars: 96000 },
+      { p_kind: 'file', p_id: 412, p_max_chars: 96000, p_request_id: 5001 },
+      { p_kind: 'upload', p_id: 17, p_max_chars: 96000, p_request_id: 5001 },
     ]);
   });
 
@@ -185,7 +213,7 @@ describe('batch entry — states', () => {
 
   it('a failed attachment read keeps its place and the full shape', async () => {
     const route: Route = (call) =>
-      call.url.endsWith('/rest/v1/rpc/workspace_attachment_read')
+      call.url.includes('/rest/v1/rpc/workspace_attachment_read')
         ? { status: 500, body: {} }
         : fixtureRoute(call);
     const { code, out } = await run(request, { route });

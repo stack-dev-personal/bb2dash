@@ -100,7 +100,7 @@ begin
   -- Every policy on the three: the owner's, in the initplan form, and select only.
   select string_agg(p.tablename || '.' || p.policyname || ':' || p.cmd || ':' || array_to_string(p.roles, '+'),
                     ', ' order by p.tablename collate "C", p.policyname collate "C") into v_got
-    from pg_policies p where p.schemaname = 'public' and p.tablename = any (v_tabs);
+    from pg_policies p where p.policyname not like '%\_tenant\_job' /* Phase 28 (247) */ and p.schemaname = 'public' and p.tablename = any (v_tabs);
   if v_got is distinct from
      'workspace_request_attachments.workspace_request_attachments_owner_select:SELECT:authenticated, '
      'workspace_request_options.workspace_request_options_owner_select:SELECT:authenticated, '
@@ -109,9 +109,9 @@ begin
   end if;
   select string_agg(p.policyname, ', ' order by p.policyname collate "C") into v_got
     from pg_policies p
-   where p.schemaname = 'public' and p.tablename = any (v_tabs)
-     and coalesce(p.qual, '') || ' ' || coalesce(p.with_check, '') not like '%app_owner()%';
-  if v_got is not null then v_fail := v_fail || format('these policies do not name app_owner(): %s', v_got); end if;
+   where p.policyname not like '%\_tenant\_job' /* Phase 28 (247) */ and p.schemaname = 'public' and p.tablename = any (v_tabs)
+     and coalesce(p.qual, '') || ' ' || coalesce(p.with_check, '') not like '%owner_id = ( SELECT auth.uid() AS uid)%';  -- Phase 28 (243)
+  if v_got is not null then v_fail := v_fail || format('these policies do not test owner_id = auth.uid(): %s', v_got); end if;
 
   -- The function: definer, pinned, commented, authenticated alone.
   select p.prosecdef, l.lanname, pg_get_userbyid(p.proowner) as owner, coalesce(p.proconfig, '{}') as cfg,
@@ -339,7 +339,7 @@ begin
   select count(*) into v_n from workspace_request_options;
   for v_case in
     select * from (values
-      ('a stranger', 'authenticated', v_other::text, '42501'),
+      ('a stranger', 'authenticated', v_other::text, '23503' /* Phase 28 (248): any account may ask; a uid with no account fails on owner_id's key */),
       ('a caller with no uid', 'authenticated', '', '42501'),
       ('anon', 'anon', '', '42501')
     ) as x(label, role, sub, want)

@@ -130,7 +130,7 @@ begin
       into r from pg_proc p join pg_language l on l.oid = p.prolang where p.oid = f::regprocedure;
     if not r.prosecdef then v_fail := v_fail || format('%s is not security definer', f); end if;
     if r.lanname <> 'plpgsql' then v_fail := v_fail || format('%s is not plpgsql', f); end if;
-    if r.owner <> 'postgres' then v_fail := v_fail || format('%s is owned by %s', f, r.owner); end if;
+    if r.owner not in ('postgres', 'tenant_job') /* Phase 28 (247) */ then v_fail := v_fail || format('%s is owned by %s', f, r.owner); end if;
     if not r.cfg @> array['search_path=public, pg_temp'] then
       v_fail := v_fail || format('%s does not pin search_path = public, pg_temp', f);
     end if;
@@ -225,8 +225,8 @@ begin
   end if;
   if not exists (select 1 from pg_policies p
                   where p.tablename = 'workspace_ingest_heartbeat' and p.cmd = 'SELECT'
-                    and coalesce(p.qual, '') like '%app_owner()%') then
-    v_fail := v_fail || 'the heartbeat table has no owner select policy'::text;
+                    and coalesce(p.qual, '') like '%profiles%auth.uid()%') then   -- Phase 28 (243): runner health, readable by every account
+    v_fail := v_fail || 'the heartbeat table has no select policy for accounts'::text;
   end if;
 
   if cardinality(v_fail) > 0 then

@@ -264,7 +264,7 @@ describe('useLinkColumn', () => {
         relation: 'grade_column_links',
         op: 'upsert',
         payload: { course_id: 'GEO.103.recitation', column_id: '_3602445_1', component_id: 5, excluded: false },
-        options: { onConflict: 'course_id,column_id' },
+        options: { onConflict: 'owner_id,course_id,column_id' },
       }),
     ]);
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['grade-model', 'items'] });
