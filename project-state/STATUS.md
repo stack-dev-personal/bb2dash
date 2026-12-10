@@ -16,6 +16,17 @@
 > the six-step acceptance script on 2026-09-16). Phase 9 merged 2026-09-15 (PR #10), Phase 8
 > 2026-09-14 (PR #8). Convention: see root `CLAUDE.md`.
 
+## Phase 28: tenancy, second half (246-249), 2026-12-10: built on the same branch, NOT applied to prod
+
+Per-account natural keys and `ON CONFLICT` targets (246; courses keyed `(owner_id, id)` with text ids,
+Stack's pick); background jobs run under row security as the role `tenant_job`, each acting for the
+account that owns its job row (247); per-account term state in `term_enrollments` and `v_my_terms`,
+the Workspace's signed-in RPCs open to any account for its own rows (248); the single-tenant bridge
+off (249). Locally 61 of 115 units pass at every step, the same set with the bridge off;
+`phase28_tenancy_isolation.sql` (13 checks) passes and catches planted leaks. 249 waits on the
+`search` and `calendar-push` edge functions (brief 128 section 6, F-2 and F-3). Cut-over after Fall
+grades, on Stack's word.
+
 ## Phase 28: tenancy foundation, first half (240-245), 2026-12-10: built on a branch, NOT applied to prod
 
 Every owned table carries `owner_id`, back-filled to Stack; every policy tests `owner_id = (select

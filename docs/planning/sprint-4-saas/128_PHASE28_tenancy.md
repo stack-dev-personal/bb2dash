@@ -1,4 +1,4 @@
-# 128: Phase 28, tenancy foundation (first half: 240-245)
+# 128: Phase 28, tenancy (first half 240-245, second half 246-249)
 
 Date 2026-12-10 · Author: Phase 28 thread (Opus 5.5, cloud) · Product manager: Stack · Status: **built
 and proven on a local database; NOT applied to prod; cut-over after Fall 2026 grades post** (Stack,
@@ -72,7 +72,7 @@ agreed (2026-12-10).
 11). That is the "delete my data" path a reviewer will ask for. It also means deleting Stack's auth row
 deletes his planner: never do that on prod.
 
-## 3. What is deliberately left for the second half (246-249)
+## 3. What was left for the second half (246-249; done, see section 6)
 
 1. **Course uuid key** (Q4 default): `courses.id uuid`, `courses.code` keeps `'ECN.304'`, `unique (owner_id,
    term_id, code)`; every `course_id` column to uuid; every function that builds or compares course ids.
@@ -127,3 +127,78 @@ types (`database.types.ts` gains `owner_id`, optional on insert).
    runs on a branch or locally, not as `db_test_runner` on prod.
 5. Check the security advisor: one new expected WARN (`bb_raw_put` is SECURITY DEFINER and executable by
    anon and authenticated, D-5).
+
+## 6. Second half (246-249), 2026-12-10
+
+Stack's go: "1)a" (the owner-fallback approach, then the second half), and on the decision card
+"Text ids, keyed per account" for the course key. Same branch, same PR (#150). Nothing applied to prod.
+
+| # | Migration | What |
+|---|---|---|
+| 246 | `246_tenant_keys.sql` | Every key that is a name from outside (course code, Blackboard id, file URL, hash, Google event id) or a singleton gets `owner_id` in front: primary keys of `courses`, `assignments`, `workspace_routines`, `assignment_progress`, `calendar_events`, `effort_base`, `grade_column_links`, `grade_scenarios`, `grading_schemes`, `app_settings`, `workspace_profile`; owner-prefixed unique keys on `courses.bb_course_id`, `announcements`, `bb_content`, `bb_files`, `calendar_events.event_id`, `course_maps`, `grade_components`, `sessions`; the four partial unique indexes; every `ON CONFLICT` that names them (ten functions). `private.seed_account_defaults` gives a new account its `app_settings`, `workspace_profile`, `effort_base` and routines (copied from the operator's templates). A guard lists the global keys left (generated ids, run ids) |
+| 247 | `247_tenant_jobs.sql` | Role `tenant_job` (no login, no BYPASSRLS) owns 55 job functions; each acts first for the account that owns the row it was handed (run, sync run, request, Workspace request, conversation, document) and row security scopes the rest. `transform_tick()` and `workspace_job_claim()` become per-account loops over the unchanged bodies. The sync container's 19 functions act for the operator |
+| 248 | `248_tenant_terms_and_rpcs.sql` | `term_enrollments` (per-account planned / active / archived, one active per account) replaces 230's columns on `terms`; `v_my_terms`; Phase 27's `onboard_term`, `activate_term`, `provision_course`, `sync_crawl_scope` follow. `workspace_ask_with`, `workspace_document_delete`, `workspace_upload_register`, `workspace_upload_retry` serve any signed-in account for its own rows; upload keys are `u/<account>/<sha256>`. Calendar push stays the operator's |
+| 249 | `249_tenancy_bridge_off.sql` | Embeddings written by the service role take their text row's owner (trigger); `inbox_apply_act()` for the apply worker's reads; `single_tenant_bridge = false` |
+
+Code: `apply/src/mcp-sql/server.ts` (the `query` tool acts for the held request's account first);
+web `onConflict` targets (`owner_id,...`), `storageKeyFor(sha, accountId)`; both db test runners act
+as the owner before each unit (`ACT_AS_OWNER_SQL`).
+
+**D-10. Jobs run under row security, not with a filter in each statement.** About sixty definer
+functions ran as `postgres` (BYPASSRLS) with single-account reads (`where id`, `workspace_profile
+where id = 1`, the planner feed). Adding `and owner_id = ...` by hand would make isolation depend on
+never missing one. Instead they belong to `tenant_job`, whose only access to owned rows is one policy
+per table, `owner_id = private.acting_owner()`, and they set the acting account from the job row
+first. A function handed an unknown id acts for nobody and sees nothing. Mutation-tested: giving
+`sync_next` back to `postgres`, or opening the `courses` job policy, fails check 12.
+
+**D-11. Course key is `(owner_id, id)` with text ids** (Stack, decision card). Retakes are told apart
+by Phase 27's term suffix (`IST.445.SPRING27`). The uuid retype (intake Q4 a) would touch 20 tables,
+55 functions, 26 views and the web app for no extra isolation.
+
+**D-12. The sync container stays the operator's.** It holds Stack's Blackboard login, so its
+functions act for the operator and can never claim or write for another account. Other students'
+crawls need their own session (Phase 29) and their own entry points.
+
+**D-13. `bb2dash.acting_owner` is trusted only from runner logins.** Any SQL session can set it, but
+PostgREST clients cannot issue SET and `acting_owner()` prefers `auth.uid()`, so a signed-in user is
+always scoped to themselves. `tenant_job` may not call `auth.uid()` (no grant on `auth`), so the
+signed-in RPCs use `private.caller_uid()`.
+
+### Follow-ups that must ship before 249 on prod
+
+* **F-1** apply worker `query` tool calls `inbox_apply_act()` (done, in this PR).
+* **F-2** the `search` edge function forwards the caller's own bearer to `hybrid_search_file_text`
+  (as `workspace-search` already does) instead of the service key; `mcp-server/` the same.
+* **F-3** the `calendar-push` edge function reads only the operator's rows and writes `owner_id` on
+  `calendar_events` and `calendar_push_runs` (`onConflict 'owner_id,source,ref_id'` in `store.ts`);
+  `v_calendar_push_items` joins `courses` without the owner, which is fine under row security but not
+  under the service role.
+* Regenerate `web/src/lib/database.types.ts` after apply.
+
+### Verification
+
+Local `supabase/postgres:17.6.1.054`, 001-239, Phase 27's 230, then 240 to each step:
+
+| After | `db/tests` units passing (of 115; the rest assert prod data) |
+|---|---|
+| 245 (baseline) | 61 |
+| 246 | 61 |
+| 247 | 61 |
+| 248 | 61 |
+| 249, bridge off | 61, the same set |
+
+`phase28_tenancy_isolation.sql` now has 13 checks (adds 11 per-account keys and default rows, 12
+jobs: transform, sync, Workspace, ingest, apply each scoped to the job's account, and nothing seen
+with no account). Web vitest 4063 pass, 1 known failure on main (PlannerWeek.series "All events");
+apply vitest 177 pass; scripts tests 59 pass.
+
+Not verified: prod or a Supabase branch; pg_net functions (iCal, calendar push) at run time (pg_net
+is not in the local image); edge functions and the containers against 246-249; PostgREST calls;
+generated types.
+
+### Cut-over additions
+
+After 240-245 (section 5) and in the same window: apply 246, 247, 248 in order; rebuild `apply` alone
+(F-1); deploy F-2 and F-3; then 249. Phase 27's web reads move from `terms` to `v_my_terms` in the
+same window (its PR #148 is rebased on 248 first).
