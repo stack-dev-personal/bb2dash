@@ -329,6 +329,14 @@ begin
   perform public.bb_event(v.owner_id, 'profile_wiped', 'worker');
 end $$;
 
+-- The worker's own check before it opens anything: every key id it may meet, with the fingerprint the
+-- database holds. A worker whose key file disagrees refuses to start.
+create or replace function public.connect_key_fingerprints()
+  returns table (key_id text, fingerprint text, active boolean)
+  language sql stable security definer set search_path = '' as $$
+  select k.key_id, k.fingerprint, k.active from public.bb_credential_keys k order by k.key_id
+$$;
+
 -- ---------------------------------------------------------------------------------------------
 -- 5. Role and privileges
 -- ---------------------------------------------------------------------------------------------
@@ -346,14 +354,14 @@ revoke all on function
   public.bb_login_submit_code(uuid, text), public.bb_disconnect(),
   public.connect_held_job(uuid, text), public.connect_claim(text), public.connect_credential(uuid, text),
   public.connect_publish(uuid, text, text, text), public.connect_take_code(uuid, text),
-  public.connect_profile_wiped(uuid, text)
+  public.connect_profile_wiped(uuid, text), public.connect_key_fingerprints()
 from public, anon, authenticated;
 
 grant execute on function public.bb_credential_put(bytea, text, text), public.bb_signin_request(),
   public.bb_login_submit_code(uuid, text), public.bb_disconnect() to authenticated;
 grant execute on function public.connect_claim(text), public.connect_credential(uuid, text),
   public.connect_publish(uuid, text, text, text), public.connect_take_code(uuid, text),
-  public.connect_profile_wiped(uuid, text) to connect_runner;
+  public.connect_profile_wiped(uuid, text), public.connect_key_fingerprints() to connect_runner;
 
 -- ---------------------------------------------------------------------------------------------
 -- 6. Guard

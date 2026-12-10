@@ -113,6 +113,8 @@ export interface DriverDeps {
 }
 
 const SIX_DIGITS = /^\d{6}$/;
+/** Error names whose messages are fixed text with no secret in them. */
+const SAFE_ERRORS = new Set(['FillError', 'SealedError']);
 
 /** A secret-free error for a port failure while typing `field`. */
 export class FillError extends Error {
@@ -262,7 +264,9 @@ export async function signIn(deps: DriverDeps): Promise<Outcome> {
     wipe();
     // The message is ours (FillError, a credential source's fixed text) or a port's; never a secret,
     // because no secret is ever part of a port call other than fill, and fill errors are replaced.
-    log(`connect: sign-in failed: ${error instanceof Error ? error.name : 'unknown error'}`);
+    // Only errors written to be shown (no secret by construction) carry their message into the log.
+    const safe = error instanceof Error && SAFE_ERRORS.has(error.name);
+    log(`connect: sign-in failed: ${error instanceof Error ? error.name : 'unknown error'}${safe ? `: ${(error as Error).message}` : ''}`);
     await relay.publish('error').catch(() => undefined);
     return 'error';
   }
