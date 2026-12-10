@@ -74,7 +74,8 @@ describe('TopNav — Update desktop app', () => {
     (window as BridgeWindow).bb2dashDesktop = { version: '0.1.0', requestUpdate: vi.fn() };
     openAccountMenu();
     const items = screen.getAllByRole('menuitem').map((item) => item.textContent);
-    expect(items).toEqual(['Update desktop app', 'Sign out']);
+    // Phase 30 added "AI provider" between them.
+    expect(items).toEqual(['Update desktop app', 'AI provider', 'Sign out']);
   });
 
   it('shows "Checking for updates…" disabled while pending, then "Up to date"', async () => {

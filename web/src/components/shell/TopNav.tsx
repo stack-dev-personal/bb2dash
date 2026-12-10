@@ -274,6 +274,10 @@ export function TopNav({ userEmail }: { userEmail: string | null }) {
                 </button>
               )}
               <ThemeMenu />
+              {/* Phase 30: how the assistant is paid for, the user's own key, this month's usage. */}
+              <Link href="/settings/ai" className={styles.ddRow} role="menuitem" onClick={user.close}>
+                AI provider
+              </Link>
               <button type="button" className={styles.ddRow} role="menuitem" onClick={signOut}>
                 Sign out
               </button>
