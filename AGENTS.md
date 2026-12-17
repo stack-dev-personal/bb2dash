@@ -124,6 +124,12 @@ Supabase project: `goultdzqcavefcgnifdy` (us-east-1, Postgres 17). Full access v
   `workspace` is rebuilt from `main` at that phase's cut-over, proven 2026-10-16 by `just accept 24` run `20261016T041410Z` (steps 22 to 24); the
   rolling summary is on from 24a whatever the value says. Migrations 140–143
   and 190–199 are frozen; nothing is left in the block, so a fix needs a ruling and a new block.
+* Assistant bubble (Phase 33, brief 133; built 2026-12-17, live only once its PR is merged): a launcher bottom-left
+  on every signed-in page except `/workspace` (`web/src/components/assistant/`). It is a second front end of the
+  Workspace assistant: it asks through `workspace_ask_with` into a `workspace_conversations` row and the runner
+  answers. No key, no provider call and no query of its own in `web/`; `useConversation` and `useStop`
+  (`web/src/components/workspace/`) are shared with the page. Who pays is the account's AI mode (Phase 30), never
+  the bubble's.
 * Inbox auto-apply (Phase 23): after a sync that closed done, the `sync` container files an
   `inbox_feedback` request when the Inbox's answered queue holds an answer that is not held (187: an
   answer a run could not apply is a row of `inbox_apply_holds`, which only `inbox_apply_close` writes; a
