@@ -28,7 +28,7 @@ vi.mock('@/lib/queries.terms', async (importOriginal) => {
   };
 });
 
-const { TermOnboarding, rowProblem } = await import('@/components/onboarding/TermOnboarding');
+const { TermOnboarding, rowProblem, courseStatus } = await import('@/components/onboarding/TermOnboarding');
 
 const ok = <T,>(data: T) => ({ data, isPending: false, isError: false, isSuccess: true, error: null });
 
@@ -41,8 +41,8 @@ beforeEach(() => {
   h.withdraw.mutate.mockReset();
   h.terms = ok({ notMigrated: false, terms: [FALL, SPRING] });
   h.courses = {
-    FALL26: ok([{ id: 'IST.323', subject: 'IST', number: '323', section: 'M002', title: 'Intro to Cybersecurity', kind: 'lecture', credits: 3, scheduleText: null, provisioning: 'bound', boundAt: null }]),
-    SPRING27: ok([{ id: 'IST.445', subject: 'IST', number: '445', section: 'M001', title: 'Managing IT Projects', kind: 'lecture', credits: 3, scheduleText: 'MoWe 9:30AM - 10:50AM', provisioning: 'expected', boundAt: null }]),
+    FALL26: ok([{ id: 'IST.323', subject: 'IST', number: '323', section: 'M002', title: 'Intro to Cybersecurity', kind: 'lecture', credits: 3, scheduleText: null, provisioning: 'bound', boundAt: null, bbAccess: 'open' }]),
+    SPRING27: ok([{ id: 'IST.445', subject: 'IST', number: '445', section: 'M001', title: 'Managing IT Projects', kind: 'lecture', credits: 3, scheduleText: 'MoWe 9:30AM - 10:50AM', provisioning: 'expected', boundAt: null, bbAccess: null }]),
   };
 });
 
@@ -112,5 +112,15 @@ describe('rowProblem', () => {
     expect(rowProblem({ ...good, number: '44' })).toBe('number like 445');
     expect(rowProblem({ ...good, section: 'M-01' })).toBe('section like M001');
     expect(rowProblem({ ...good, title: ' ' })).toBe('a title');
+  });
+});
+
+describe('courseStatus (231)', () => {
+  it('reads each place a course can stand on Blackboard', () => {
+    expect(courseStatus({ provisioning: 'expected', bbAccess: null })).toBe('Waiting for Blackboard');
+    expect(courseStatus({ provisioning: 'bound', bbAccess: 'locked' })).toBe('Locked on Blackboard');
+    expect(courseStatus({ provisioning: 'bound', bbAccess: 'open' })).toBe('On Blackboard');
+    // Not said yet (before 231, or before a crawl reached it): a bound course is on Blackboard.
+    expect(courseStatus({ provisioning: 'bound', bbAccess: null })).toBe('On Blackboard');
   });
 });

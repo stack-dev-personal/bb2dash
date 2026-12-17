@@ -602,6 +602,14 @@ describe('runCrawl', () => {
     expect(none.args[0]).toMatchObject({ termNames: [], since: null, until: null });
   });
 
+  it('Phase 27 (231): names the courses posted locked, and a locked post is not a refused one', async () => {
+    const lines: string[] = [];
+    const { p } = page({ result: { run_id: RUN, log: [['memberships', 201], ['IST.342.M001.SPRING27.Cybersecurity Policy', 201, 'locked'], ['IST.323', 201], ['calendar', 201]] } });
+    const out = await runCrawl(p, { ...opts, log: (l: string) => lines.push(l) });
+    expect(out.posts).toHaveLength(4);
+    expect(lines).toContain('crawl: 1 course(s) locked on Blackboard, not crawled: IST.342.M001.SPRING27.Cybersecurity Policy');
+  });
+
   it('goes back to Ultra first when the tab is elsewhere, and evaluates the source when the tag is blocked', async () => {
     const { p, calls } = page({ url: 'about:blank', installed: [false, true] });
     await runCrawl(p, opts);

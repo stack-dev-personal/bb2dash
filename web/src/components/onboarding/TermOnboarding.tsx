@@ -4,7 +4,8 @@
  * /onboarding — terms and the courses entered ahead of Blackboard (Phase 27, migration 230).
  *
  * Three parts. The terms bb2dash knows, each with its courses: an expected course reads "Waiting
- * for Blackboard" until a sync binds its shell, then "On Blackboard". A planned term can be made the
+ * for Blackboard" until a sync binds its shell, then "On Blackboard"; a shell Blackboard lists but
+ * does not open yet reads "Locked on Blackboard" (231), which not every term passes through. A planned term can be made the
  * active one, which archives the term before it (asked twice, since an archived term cannot be made
  * active again here). And a form for the next term: its name, code and dates, and its courses, read
  * from a pasted MySlice schedule or typed row by row; every row is editable before it is saved.
@@ -23,6 +24,7 @@ import {
   useWithdrawCourse,
   type NewCourse,
   type Term,
+  type TermCourse,
 } from '@/lib/queries.terms';
 import { parseSchedule, termCodeFor, type CourseKind } from '@/lib/schedule-parse';
 import tokens from '@/styles/tokens.module.css';
@@ -48,6 +50,12 @@ export function rowProblem(r: NewCourse): string | null {
   if (r.title.trim() === '' || r.title.trim().length > 120) return 'a title';
   if (r.schedule !== null && r.schedule.length > 200) return 'a shorter meeting line';
   return null;
+}
+
+/** The status line of one course: where it stands on Blackboard (230, 231). */
+export function courseStatus(c: Pick<TermCourse, 'provisioning' | 'bbAccess'>): string {
+  if (c.provisioning === 'expected') return 'Waiting for Blackboard';
+  return c.bbAccess === 'locked' ? 'Locked on Blackboard' : 'On Blackboard';
 }
 
 export function TermOnboarding() {
@@ -122,8 +130,8 @@ function TermCard({ term, activeName }: { term: Term; activeName: string | null 
               </span>
               <span className={styles.title}>{c.title}</span>
               <span className={styles.sub}>{c.scheduleText ?? ''}</span>
-              <span className={c.provisioning === 'bound' ? styles.bound : styles.waiting}>
-                {c.provisioning === 'bound' ? 'On Blackboard' : 'Waiting for Blackboard'}
+              <span className={courseStatus(c) === 'On Blackboard' ? styles.bound : styles.waiting}>
+                {courseStatus(c)}
               </span>
               {c.provisioning === 'expected' && (
                 <button

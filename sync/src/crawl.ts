@@ -51,7 +51,7 @@ export interface CrawlOptions {
 
 export interface CrawlLog {
   runId: string;
-  posts: [string, number][];
+  posts: [string, number, string?][];
 }
 
 export class CrawlError extends Error {
@@ -136,12 +136,16 @@ export async function runCrawl(page: CrawlPage, opts: CrawlOptions): Promise<Cra
   if (result?.run_id !== opts.runId) {
     throw new CrawlError(`runAll returned run ${JSON.stringify(result?.run_id)}, not the registered ${opts.runId}`);
   }
-  const posts = Array.isArray(result.log) ? (result.log as [string, number][]) : [];
+  const posts = Array.isArray(result.log) ? (result.log as [string, number, string?][]) : [];
   const failed = posts.filter(([, status]) => !(Number(status) >= HTTP_SUCCESS_MIN && Number(status) <= HTTP_SUCCESS_MAX));
   if (failed.length > 0) {
     throw new CrawlError(`bb_raw refused ${failed.length} post(s): ${failed.map(([n, s]) => `${n} ${s}`).join(', ')}`);
   }
   if (!posts.some(([name]) => name === 'calendar')) throw new CrawlError('runAll posted no calendar row');
+  // Migration 231: a course Blackboard lists but refuses (a new term before it opens) is posted as one
+  // 'course_locked' row and not crawled. Named here so the log says why a course has no content yet.
+  const locked = posts.filter(([, , note]) => note === 'locked').map(([name]) => name);
+  if (locked.length > 0) opts.log(`crawl: ${locked.length} course(s) locked on Blackboard, not crawled: ${locked.join(', ')}`);
   opts.log(`crawl: run ${opts.runId} posted ${posts.length} rows`);
   return { runId: opts.runId, posts };
 }

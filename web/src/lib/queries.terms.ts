@@ -40,6 +40,8 @@ export interface TermCourse {
   scheduleText: string | null;
   provisioning: 'expected' | 'bound';
   boundAt: string | null;
+  /** What the last crawl found on Blackboard (231): open, locked (listed but not open yet), or not said. */
+  bbAccess: 'open' | 'locked' | null;
 }
 
 export type TermsAnswer = { notMigrated: true; terms: [] } | { notMigrated: false; terms: Term[] };
@@ -50,6 +52,7 @@ export const termKeys = {
 } as const;
 
 const UNDEFINED_COLUMN = '42703';
+const TERM_COURSE_COLUMNS = 'id, subject, number, section, title_short, kind, credits, schedule_text, provisioning, bound_at';
 
 function errorCode(error: unknown): string | null {
   const code = (error as { code?: unknown } | null)?.code;
@@ -87,6 +90,7 @@ export function toTermCourse(row: Record<string, unknown>): TermCourse {
     scheduleText: typeof row.schedule_text === 'string' ? row.schedule_text : null,
     provisioning,
     boundAt: typeof row.bound_at === 'string' ? row.bound_at : null,
+    bbAccess: row.bb_access === 'open' || row.bb_access === 'locked' ? row.bb_access : null,
   };
 }
 
@@ -111,15 +115,19 @@ export function termCoursesOptions(termId: string) {
   return queryOptions({
     queryKey: termKeys.courses(termId),
     queryFn: async (): Promise<TermCourse[]> => {
-      const { data, error } = await untypedClient()
-        .from('courses')
-        .select('id, subject, number, section, title_short, kind, credits, schedule_text, provisioning, bound_at')
-        .eq('term_id', termId)
-        .order('subject', { ascending: true })
-        .order('number', { ascending: true })
-        .order('section', { ascending: true });
+      const read = (columns: string) =>
+        untypedClient()
+          .from('courses')
+          .select(columns)
+          .eq('term_id', termId)
+          .order('subject', { ascending: true })
+          .order('number', { ascending: true })
+          .order('section', { ascending: true });
+      let { data, error } = await read(`${TERM_COURSE_COLUMNS}, bb_access`);
+      // Before migration 231 there is no bb_access: read without it, and every course's access is unknown.
+      if (error && errorCode(error) === UNDEFINED_COLUMN) ({ data, error } = await read(TERM_COURSE_COLUMNS));
       if (error) throw error;
-      return ((data ?? []) as Record<string, unknown>[]).map(toTermCourse);
+      return ((data ?? []) as unknown as Record<string, unknown>[]).map(toTermCourse);
     },
   });
 }
