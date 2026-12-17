@@ -433,6 +433,8 @@ export async function createSignedUploadUrl(
 
 export interface UploadFlowPorts {
   store: UploadStore;
+  /** The signed-in account's id: the upload's key prefix (248). */
+  accountId: () => Promise<string>;
   digest: (blob: Blob) => Promise<string>;
   findBySha256: typeof findUploadBySha256;
   register: typeof registerUpload;
@@ -440,9 +442,18 @@ export interface UploadFlowPorts {
   remove: typeof deleteDocument;
 }
 
+/** The signed-in account's id, from the session; an upload with no account is refused. */
+async function signedInAccountId(): Promise<string> {
+  const { data, error } = await getSupabaseBrowserClient().auth.getUser();
+  if (error) throw error;
+  if (!data.user) throw new Error('sign in to upload a file');
+  return data.user.id;
+}
+
 export function browserUploadPorts(): UploadFlowPorts {
   return {
     store: browserUploadStore(),
+    accountId: signedInAccountId,
     digest: (blob) => sha256Hex(blob),
     findBySha256: findUploadBySha256,
     register: registerUpload,
@@ -472,7 +483,7 @@ export async function uploadFile(
   const sha256 = await ports.digest(file);
   const existing = await ports.findBySha256(sha256);
   if (existing !== null) return { kind: 'existing', document: existing };
-  const key = storageKeyFor(sha256);
+  const key = storageKeyFor(sha256, await ports.accountId());
   await ports.store.putObject(key, file, rules.mime);
   const link = await ports.store.signUrl(key, WORKSPACE_UPLOAD_LINK_SECONDS);
   const registered = await ports.register({

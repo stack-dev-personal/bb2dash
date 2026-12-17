@@ -82,6 +82,9 @@ const batchAttachmentSchema = z.object({
 
 export const batchRequestSchema = z.object({
   version: z.literal(1),
+  /** 249: the Workspace request being answered. Searches and reads act for its account; a runner
+   *  older than 249 names none, and once 249 is applied its searches are refused. */
+  request_id: z.number().int().positive().optional(),
   queries: z.array(batchQuerySchema).max(MAX_QUERIES),
   limit: z.number().int().min(1).max(MAX_BATCH_LIMIT).default(10),
   /** Absent: the configured floor. Null: no floor. */

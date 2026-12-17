@@ -214,6 +214,7 @@ export async function prepareTurn(deps: PrepareDeps, input: PrepareInput): Promi
   const retrieveStarted = deps.now();
   const [retrieved, feed] = await Promise.all([
     deps.retrieve({
+      requestId: claim.requestId,
       plan: plan.plan,
       scope: context.options.courseIds,
       attachments: context.attachments.map((attachment) => ({ kind: attachment.kind, id: attachment.id })),

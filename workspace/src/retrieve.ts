@@ -44,6 +44,8 @@ export interface AttachmentTarget {
 }
 
 export interface RetrieveRequest {
+  /** The Workspace request being answered (249): the child searches and reads for its account only. */
+  readonly requestId: string;
   readonly plan: Plan;
   /** The request's scope; null for none. */
   readonly scope: readonly string[] | null;
@@ -144,9 +146,16 @@ export function batchSpec(env: Readonly<Record<string, string | undefined>>): Ba
 
 const DEFAULT_SPEC: BatchSpec = batchSpec(process.env);
 
+/** The request id as the batch takes it: a positive whole number, or left out (then 249 refuses the search). */
+export function batchRequestId(requestId: string): number | undefined {
+  const id = /^[1-9][0-9]*$/.test(requestId) ? Number(requestId) : Number.NaN;
+  return Number.isSafeInteger(id) ? id : undefined;
+}
+
 function requestBody(request: RetrieveRequest): string {
   return JSON.stringify({
     version: BATCH_VERSION,
+    request_id: batchRequestId(request.requestId),
     queries: request.plan.queries.map((query) => ({
       q: [...query.q].slice(0, QUERY_MAX_CHARS).join(''),
       kinds: query.kinds,

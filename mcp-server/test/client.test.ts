@@ -218,13 +218,13 @@ describe('getText', () => {
     bb_files: { id: 5, file_name: 'Lecture3.pptx', course_id: 'IST.323', bucket: 'lecture_slides', path: 'Lecture Slides' },
   };
 
-  it('reads one unit through PostgREST with the file joined', async () => {
+  it('reads one unit through materials_text (249: one account) with the file joined', async () => {
     const { instance, calls } = client([{ status: 200, body: [row] }]);
     const text = await instance.getText(495);
 
-    expect(calls[0]!.url).toContain(`${TEST_URL}/rest/v1/bb_file_text?`);
-    expect(calls[0]!.url).toContain('id=eq.495');
-    expect(calls[0]!.url).toContain('bb_files(');
+    expect(calls[0]!.url).toBe(`${TEST_URL}/rest/v1/rpc/materials_text`);
+    expect(calls[0]!.init.method).toBe('POST');
+    expect(JSON.parse(String(calls[0]!.init.body))).toEqual({ p_text_id: 495 });
     expect(text).toEqual({
       textId: 495,
       unitKind: 'slide',
@@ -260,8 +260,8 @@ describe('listCourses', () => {
       { status: 200, body: [{ id: 'ECN.304', title_short: 'The Economics of Social Issues', kind: 'lecture' }] },
     ]);
     const courses = await instance.listCourses();
-    expect(calls[0]!.url).toContain('/rest/v1/courses?');
-    expect(calls[0]!.url).toContain('order=id');
+    expect(calls[0]!.url).toBe(`${TEST_URL}/rest/v1/rpc/materials_courses`);
+    expect(calls[0]!.init.method).toBe('POST');
     expect(courses).toEqual([{ id: 'ECN.304', title: 'The Economics of Social Issues', kind: 'lecture' }]);
   });
 });

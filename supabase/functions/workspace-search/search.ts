@@ -1,7 +1,9 @@
 // bb2dash :: workspace-search — the request handling, free of Deno so Node can test it.
 //
 // The function embeds the query with gte-small and calls the SQL function `workspace_search`
-// (migration 192) with the CALLER'S OWN bearer. It holds no service key of its own, unlike
+// (migration 192), or, when the body names the Workspace request (`request_id`, Phase 28's 249),
+// `workspace_search_for_request`, which reads only that request's account, with the CALLER'S OWN
+// bearer. It holds no service key of its own, unlike
 // `search`: the function's grant is `service_role` only, so an anon or signed-in caller is
 // refused by the database (42501 -> 403 here), and the batch child, which calls with the
 // service key, is let through. Rows are handed on exactly as the SQL function returned them,
@@ -21,6 +23,8 @@ const PERMISSION_DENIED = "42501";
 export type Kind = (typeof KINDS)[number];
 
 export type SearchRequest = {
+  /** The Workspace request the runner is answering (249): the search reads that request's account. */
+  requestId: number | null;
   q: string;
   kinds: Kind[];
   courses: string[] | null;
@@ -77,7 +81,15 @@ export function parseSearchBody(raw: unknown): ParsedRequest {
     minSimilarity = floor;
   }
 
-  return { ok: true, request: { q: q.slice(0, MAX_QUERY_CHARS), kinds, courses, limit, minSimilarity } };
+  let requestId: number | null = null;
+  if (body.request_id !== undefined && body.request_id !== null) {
+    if (typeof body.request_id !== "number" || !Number.isSafeInteger(body.request_id) || body.request_id < 1) {
+      return { ok: false, error: "request_id must be a positive whole number" };
+    }
+    requestId = body.request_id;
+  }
+
+  return { ok: true, request: { requestId, q: q.slice(0, MAX_QUERY_CHARS), kinds, courses, limit, minSimilarity } };
 }
 
 export type HandlerResult = { status: number; body: unknown };
@@ -106,6 +118,7 @@ function callerHeaders(headers: HandlerDeps["headers"]): Record<string, string> 
 
 function rpcArguments(request: SearchRequest, vector: number[]): Record<string, unknown> {
   const args: Record<string, unknown> = {
+    ...(request.requestId !== null ? { p_request_id: request.requestId } : {}),
     p_q: request.q,
     p_query_embedding: JSON.stringify(vector),
     p_kinds: request.kinds,
@@ -140,7 +153,11 @@ export async function handleSearch(deps: HandlerDeps): Promise<HandlerResult> {
     return { status: 500, body: { error: "search failed", code: null } };
   }
 
-  const response = await deps.fetchImpl(`${deps.env.supabaseUrl}/rest/v1/rpc/workspace_search`, {
+  // With a request id the search reads that request's account (249, workspace_search_for_request).
+  // Without one it is the unscoped workspace_search, which 249 takes away from the service role:
+  // a runner that names no request is refused once the single-tenant bridge is off.
+  const rpc = request.requestId !== null ? "workspace_search_for_request" : "workspace_search";
+  const response = await deps.fetchImpl(`${deps.env.supabaseUrl}/rest/v1/rpc/${rpc}`, {
     method: "POST",
     headers: credentials,
     body: JSON.stringify(rpcArguments(request, vector)),

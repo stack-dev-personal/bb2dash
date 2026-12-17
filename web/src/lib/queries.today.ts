@@ -345,7 +345,7 @@ export function useSetItemStatus() {
       } else {
         const { error } = await supabase
           .from('assignment_progress')
-          .upsert({ assignment_id: item.item_id, status, updated_at }, { onConflict: 'assignment_id' });
+          .upsert({ assignment_id: item.item_id, status, updated_at }, { onConflict: 'owner_id,assignment_id' });
         if (error) throw error;
       }
     },

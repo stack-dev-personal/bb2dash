@@ -43,7 +43,7 @@ begin
     v_fail := v_fail || 'agent_requests accepted an unknown kind'::text;
   end if;
 
-  if pg_get_functiondef('public.transform_tick()'::regprocedure) not like '%kind = ''transform''%' then
+  if pg_get_functiondef('public.transform_tick_account()'::regprocedure) /* Phase 28 (247): the body moved */ not like '%kind = ''transform''%' then
     v_fail := v_fail || 'transform_tick no longer filters its drain on kind = transform'::text;
   end if;
 

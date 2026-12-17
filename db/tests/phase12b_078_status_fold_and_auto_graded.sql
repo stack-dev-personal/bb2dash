@@ -147,7 +147,8 @@ begin
   select c.id,
          (array['not_started','planned','in_progress','submitted','excused','missed','graded'])[c.rn]::progress_status
     from _078_cand c where c.rn <= 7
-  on conflict (assignment_id) do update set status = excluded.status;
+  -- Phase 28 (246): the key is per account now
+  on conflict (owner_id, assignment_id) do update set status = excluded.status;
 
   -- Everything on those rows except `status`, as it stands before the fold. Several of them carry
   -- scores, notes and graded_at from Stack's own editing; none of it may move.

@@ -471,7 +471,7 @@ export function useSavePlanner() {
         .from('assignment_progress')
         .upsert(
           { assignment_id: assignmentId, ...clean, updated_at: new Date().toISOString() },
-          { onConflict: 'assignment_id' },
+          { onConflict: 'owner_id,assignment_id' },
         );
       if (error) throw error;
     },

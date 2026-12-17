@@ -109,28 +109,43 @@ async function loadSecrets(): Promise<Secrets> {
 }
 
 /**
+ * Phase 28 (249, F-3): Google push serves the operator's account alone (248), and this function holds
+ * the service key, which row security does not scope. So it names that account on every read and
+ * write: `profiles.is_operator`, exactly one.
+ */
+async function operatorId(): Promise<string> {
+  const { data, error } = await supabase.from("profiles").select("id").eq("is_operator", true);
+  if (error) throw new Error(`profiles: ${error.message}`);
+  const rows = (data ?? []) as { id: string }[];
+  if (rows.length !== 1) throw new Error(`expected one operator account, found ${rows.length}`);
+  return rows[0].id;
+}
+
+/**
  * R2-1: one page of the desired set. `count: "exact"` lets readAllPages notice rows that moved
  * between pages; (source, ref_id) is unique on the view, so the order is total and stable.
+ * 249: through calendar_push_desired(), the view's rows for the operator only.
  */
 const readDesiredPage: PageReader<PushItem> = async (from, to) => {
   const { data, error, count } = await supabase
-    .from("v_calendar_push_items").select("*", { count: "exact" })
+    .rpc("calendar_push_desired", {}, { count: "exact" })
     .order("source").order("ref_id").range(from, to);
   return { data: data as PushItem[] | null, error, count };
 };
 
-/** R2-1: one page of the mirror, ordered by its primary key. */
-const readMirrorPage: PageReader<MirrorRow> = async (from, to) => {
+/** R2-1: one page of the mirror, ordered by its primary key; 249: the operator's rows only. */
+const mirrorPageReader = (owner: string): PageReader<MirrorRow> => async (from, to) => {
   const { data, error, count } = await supabase
     .from("calendar_events")
     .select("source, ref_id, event_id, calendar_id, content_hash, etag, state", { count: "exact" })
+    .eq("owner_id", owner)
     .order("source").order("ref_id").range(from, to);
   return { data: data as MirrorRow[] | null, error, count };
 };
 
-async function openRun(): Promise<number> {
+async function openRun(owner: string): Promise<number> {
   const { data, error } = await supabase.from("calendar_push_runs")
-    .insert({ trigger: "manual" }).select("id").single();
+    .insert({ trigger: "manual", owner_id: owner }).select("id").single();
   if (error) throw new Error(`calendar_push_runs insert: ${error.message}`);
   return data!.id as number;
 }
@@ -147,6 +162,7 @@ async function openRun(): Promise<number> {
  * manual run never took the lock and so never frees the scheduled push's.
  */
 async function finish(
+  owner: string,
   runId: number,
   status: "ok" | "partial" | "failed",
   counts: Partial<PushCounts>,
@@ -157,7 +173,7 @@ async function finish(
 
   await supabase.from("calendar_push_runs")
     .update({ status, counts, finished_at: finishedAt, error: text })
-    .eq("id", runId);
+    .eq("owner_id", owner).eq("id", runId);
 
   const outcome: Record<string, unknown> = {
     gcal_last_push_at: finishedAt,
@@ -165,16 +181,16 @@ async function finish(
     gcal_last_error: text,
   };
   if (status !== "ok") outcome.gcal_dirty = true;
-  await supabase.from("app_settings").update(outcome).eq("id", true);
+  await supabase.from("app_settings").update(outcome).eq("owner_id", owner).eq("id", true);
 
   await supabase.from("app_settings")
     .update({ gcal_push_request_id: null, gcal_push_run_id: null })
-    .eq("id", true).eq("gcal_push_run_id", runId);
+    .eq("owner_id", owner).eq("id", true).eq("gcal_push_run_id", runId);
 }
 
 /** R2b-8: one place for "record the run as failed and answer the caller". */
-async function abortRun(runId: number, message: string, status = 200): Promise<Response> {
-  await finish(runId, "failed", {}, message);
+async function abortRun(owner: string, runId: number, message: string, status = 200): Promise<Response> {
+  await finish(owner, runId, "failed", {}, message);
   return json({ run_id: runId, status: "failed", error: message }, status);
 }
 
@@ -214,9 +230,11 @@ Deno.serve(async (req: Request) => {
     return json({ error: "run_id must be a number" }, 400);
   }
 
+  let owner: string;
   let runId: number;
   try {
-    runId = typeof given === "number" ? given : await openRun();
+    owner = await operatorId();
+    runId = typeof given === "number" ? given : await openRun(owner);
   } catch (cause) {
     console.error("calendar-push: could not open a push run:", String(cause));
     return json({ error: `could not open a push run: ${cause}` }, 500);
@@ -226,15 +244,16 @@ Deno.serve(async (req: Request) => {
     // 3. Configuration. No calendar id, or the switch off, and the run stops here saying so.
     const { data: settings, error: settingsError } = await supabase
       .from("app_settings").select("gcal_enabled, gcal_calendar_id, web_base_url")
-      .eq("id", true).single();
+      .eq("owner_id", owner).eq("id", true).single();
     if (settingsError) throw new Error(`app_settings: ${settingsError.message}`);
 
     if (!settings?.gcal_enabled) {
-      return await abortRun(runId, "gcal_enabled is false; nothing was pushed");
+      return await abortRun(owner, runId, "gcal_enabled is false; nothing was pushed");
     }
     const calendarId = String(settings.gcal_calendar_id ?? "");
     if (!calendarId || calendarId === "primary") {
       return await abortRun(
+        owner,
         runId,
         "app_settings.gcal_calendar_id is not set to a dedicated calendar; refusing to push",
       );
@@ -249,6 +268,7 @@ Deno.serve(async (req: Request) => {
     );
     if (!token.accessToken) {
       return await abortRun(
+        owner,
         runId,
         token.invalidGrant
           ? "refresh token revoked or expired; re-run scripts/google-consent.mjs"
@@ -262,13 +282,14 @@ Deno.serve(async (req: Request) => {
       calendarId,
       webBaseUrl: String(settings.web_base_url ?? DEFAULT_WEB_BASE_URL),
       readDesiredPage,
-      readMirrorPage,
+      readMirrorPage: mirrorPageReader(owner),
       google: createGoogleCalendar(token.accessToken),
       // The SDK client satisfies store.ts's structural slice; the cast only bridges its generics.
-      store: createMirrorStore(supabase as unknown as MirrorTableClient),
+      store: createMirrorStore(supabase as unknown as MirrorTableClient, owner),
     });
 
     await finish(
+      owner,
       runId,
       result.status,
       result.counts,
@@ -279,7 +300,7 @@ Deno.serve(async (req: Request) => {
     const message = `calendar push failed: ${cause}`;
     console.error("calendar-push:", message);
     try {
-      await finish(runId, "failed", {}, message);
+      await finish(owner, runId, "failed", {}, message);
     } catch (second) {
       // R2b-8: if this write fails too, the run row stays 'running' until the reaper takes it,
       // and only this line explains why.

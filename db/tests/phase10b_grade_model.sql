@@ -81,20 +81,25 @@ begin
   begin
     insert into grade_column_links (course_id, column_id, excluded) values ('IST.323', '_probe_1', true);
     raise exception 'FAIL a non-owner inserted a grade_column_links row';
-  exception when insufficient_privilege then null;
+  -- Phase 28: the row is the caller's own now, and its (owner_id, course_id) key to Stack's course,
+  -- or its owner key to a uid with no account, refuses it (23503).
+  exception when insufficient_privilege or foreign_key_violation then null;
   end;
   begin
     insert into grade_column_links (course_id, column_id, component_id) values ('IST.323', '_probe_2', 11);
     raise exception 'FAIL a non-owner inserted a component link';
-  exception when check_violation or insufficient_privilege then null;
+  exception when check_violation or insufficient_privilege or foreign_key_violation then null;  -- Phase 28
   end;
   begin
     insert into grade_scenarios (course_id) values ('ECN.304');
     raise exception 'FAIL a non-owner inserted a grade_scenarios row';
-  exception when insufficient_privilege then null;
+  exception when insufficient_privilege or foreign_key_violation then null;  -- Phase 28
   end;
 end $$;
 reset role;
+-- Phase 28: the stranger's claims would otherwise follow the setup writes below, and owner_id's
+-- default (private.acting_owner(), 240) takes the session's auth.uid() first.
+select set_config('request.jwt.claims', '', true);
 
 -- =============================================================================================
 -- 2. Check constraints on grade_scenarios
@@ -165,7 +170,8 @@ begin
   -- A GEO 103 recitation column may count toward a lecture component: the recitation rolls up to
   -- the lecture's scheme (courses.parent_course_id).
   insert into grade_column_links (course_id, column_id, component_id, excluded)
-  values ('GEO.103.recitation', '_3602445_1', 5, false) on conflict (course_id, column_id) do update set component_id = excluded.component_id, excluded = false;
+  -- Phase 28 (246): the key is per account now
+  values ('GEO.103.recitation', '_3602445_1', 5, false) on conflict (owner_id, course_id, column_id) do update set component_id = excluded.component_id, excluded = false;
 
   -- "Not graded" needs no component and passes the trigger untouched. Conflict-safe since P-2
   -- (Phase 15): Stack excluded this very column on prod on 2026-09-22, so the plain insert this
@@ -175,7 +181,8 @@ begin
   -- already holds it, and the transaction rolls back either way.
   insert into grade_column_links (course_id, column_id, excluded)
   values ('IST.323', '_3598132_1', true)            -- Individual Presentation Selection
-      on conflict (course_id, column_id) do update
+      -- Phase 28 (246): the key is per account now
+      on conflict (owner_id, course_id, column_id) do update
      set excluded = true, component_id = null;
 
   -- The owner reads what the migration role wrote, and updated_at moves on update.

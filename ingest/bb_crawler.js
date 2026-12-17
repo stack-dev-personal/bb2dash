@@ -648,7 +648,7 @@ const assessmentFields = (item, maxDepth = 12) => {
   return Object.keys(values).length ? { values, paths } : null;
 };
 
-function installCrawler({ userId, supabaseUrl, anonKey, base = 'https://blackboard.syracuse.edu' }) {
+function installCrawler({ userId, supabaseUrl, anonKey, accessToken = null, base = 'https://blackboard.syracuse.edu' }) {
   const j = async (u) => { const r = await fetch(base + u, { credentials: 'include' }); if (!r.ok) return { __status: r.status }; return r.json(); };
   // Like j, but hands back the HTTP status on success too, and never throws: the attempts probe
   // has to RECORD a failure per column (status + empty results) rather than take the crawl down.
@@ -825,7 +825,10 @@ function installCrawler({ userId, supabaseUrl, anonKey, base = 'https://blackboa
       gradebook, attempts: att, content }; };
   const memberships = async () => { const m = await j(`/learn/api/v1/users/${userId}/memberships?expand=course.effectiveAvailability,course.permissions,courseRole&includeCount=true&limit=10000`); return (m.results || []).map(x => ({ id: x.course.id, name: x.course.name, courseId: x.course.courseId, termId: x.course.termId, termName: x.course.term?.name, uuid: x.course.uuid, role: x.role, membershipId: x.id, lastAccess: x.lastAccessDate })); };
   const calendar = async (since, until) => ({ calendars: (await j('/learn/api/v1/calendars?limit=10000')).results || [], items: (await j(`/learn/api/v1/calendars/calendarItems?since=${since}&until=${until}`)).results || [] });
-  const post = async (run_id, kind, bb_course_id, payload) => fetch(`${supabaseUrl}/rest/v1/bb_raw`, { method: 'POST', headers: { apikey: anonKey, Authorization: `Bearer ${anonKey}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' }, body: JSON.stringify({ run_id, kind, bb_course_id, payload }) });
+  // Phase 28 (migration 244): a crawl lands only through bb_raw_put, under a run id that is open on a
+  // claimed sync request; the row takes that request's owner. `accessToken`, when given, is the
+  // signed-in account's JWT (the Phase 29 browser crawler); without it the publishable key is used.
+  const post = async (run_id, kind, bb_course_id, payload) => fetch(`${supabaseUrl}/rest/v1/rpc/bb_raw_put`, { method: 'POST', headers: { apikey: anonKey, Authorization: `Bearer ${accessToken || anonKey}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' }, body: JSON.stringify({ p_run_id: run_id, p_kind: kind, p_bb_course_id: bb_course_id, p_payload: payload }) });
   // `runId` is the id the bb-sync skill registered on its claimed request BEFORE calling this
   // (register-first, migrations 135 and 136; see the header). The calendar row is posted LAST on
   // purpose: it is what tells transform_tick the crawl is complete, and a registered run is folded

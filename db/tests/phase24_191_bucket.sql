@@ -54,8 +54,10 @@ begin
      where p.schemaname = 'storage' and p.tablename = 'objects'
        and p.policyname like 'workspace\_uploads\_owner\_%'
   loop
-    if r.expr not like '%app_owner()%' then
-      raise exception 'FAIL 191 (a): % does not name app_owner()', r.policyname;
+    -- Phase 28 (244): the owner is the object's own prefix or a workspace_documents row of the
+    -- caller's, no longer app_owner().
+    if r.expr not like '%auth.uid()%' then
+      raise exception 'FAIL 191 (a): % does not name the caller (auth.uid())', r.policyname;
     end if;
     if r.expr not like '%bucket_id = ''workspace-uploads''%' then
       raise exception 'FAIL 191 (a): % does not pin bucket_id to workspace-uploads', r.policyname;

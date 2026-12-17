@@ -135,6 +135,10 @@ end $$;
 -- workspace_document_delete and workspace_ask_with, the browser's four. Each is owner-guarded inside:
 -- its first statement raises 42501 unless auth.uid() is the owner (phase24_190_store.sql and
 -- phase24_194_ask_options.sql prove it). They are listed by name alone, like the first two.
+--
+-- Phase 28 (migration 244) adds bb_raw_put, the crawler's only way into bb_raw, executable by anon
+-- as well: the run id it is given must be open on a claimed sync request, and the row takes that
+-- request's owner (phase28_tenancy_isolation.sql, check 7).
 do $$
 declare
   v_auth text;
@@ -145,9 +149,9 @@ begin
    where p.pronamespace = 'public'::regnamespace
      and p.prosecdef
      and has_function_privilege('authenticated', p.oid, 'execute');
-  if v_auth <> 'app_owner(), calendar_push_now(), inbox_accept_question(), workspace_ask_with(), workspace_document_delete(), workspace_upload_register(), workspace_upload_retry()' then
+  if v_auth <> 'app_owner(), bb_raw_put(), calendar_push_now(), inbox_accept_question(), workspace_ask_with(), workspace_document_delete(), workspace_upload_register(), workspace_upload_retry()' then
     raise exception 'FAIL authenticated may execute these SECURITY DEFINER functions in public: '
-                    '[%], expected [app_owner(), calendar_push_now(), inbox_accept_question(), workspace_ask_with(), workspace_document_delete(), workspace_upload_register(), workspace_upload_retry()]', v_auth;
+                    '[%], expected [app_owner(), bb_raw_put(), calendar_push_now(), inbox_accept_question(), workspace_ask_with(), workspace_document_delete(), workspace_upload_register(), workspace_upload_retry()]', v_auth;
   end if;
 
   select coalesce(string_agg(p.proname || '()', ', ' order by p.proname), '') into v_anon
@@ -155,7 +159,7 @@ begin
    where p.pronamespace = 'public'::regnamespace
      and p.prosecdef
      and has_function_privilege('anon', p.oid, 'execute');
-  if v_anon <> '' then
+  if v_anon <> 'bb_raw_put()' then   -- Phase 28 (244)
     raise exception 'FAIL anon may execute these SECURITY DEFINER functions in public: %', v_anon;
   end if;
 end $$;

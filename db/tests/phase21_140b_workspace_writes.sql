@@ -386,8 +386,11 @@ begin
     v_got := sqlstate;
   end;
   reset role;
-  if v_got <> '42501' then
-    raise exception 'FAIL 7: a stranger''s workspace_ask raised %, expected 42501', v_got;
+  -- Phase 28: the stranger's uid has no account, so its own new conversation fails on the owner's
+  -- foreign key to auth.users (23503); a real second account would get its own conversation and
+  -- never Stack's (phase28_tenancy_isolation).
+  if v_got not in ('42501', '23503') then
+    raise exception 'FAIL 7: a stranger''s workspace_ask raised %, expected 42501 or 23503', v_got;
   end if;
   set local role authenticated;
   v_ok := workspace_cancel(v_req5);

@@ -93,10 +93,19 @@ export function uploadTitleOf(fileName: string): string {
   return cut === '' ? UNTITLED : cut;
 }
 
-/** The object key of a content hash: `u/` and the hash. Throws for anything that is not one. */
-export function storageKeyFor(sha256: string): string {
+const ACCOUNT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/**
+ * The object key of a content hash: `u/`, the account's id, `/` and the hash (Phase 28, migration
+ * 248: each account uploads under its own prefix, so two accounts' copies of one file never share
+ * an object; uploads made before it keep `u/<hash>`). Throws for anything that is not one.
+ */
+export function storageKeyFor(sha256: string, accountId: string): string {
   if (!SHA256_HEX.test(sha256)) {
     throw new Error('an upload key needs a SHA-256 of 64 lower-case hex characters');
   }
-  return `${STORAGE_KEY_PREFIX}${sha256}`;
+  if (!ACCOUNT_ID.test(accountId)) {
+    throw new Error('an upload key needs the signed-in account id');
+  }
+  return `${STORAGE_KEY_PREFIX}${accountId}/${sha256}`;
 }

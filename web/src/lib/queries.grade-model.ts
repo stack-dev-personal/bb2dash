@@ -242,7 +242,7 @@ export function useLinkColumn() {
         target.kind === 'component'
           ? { course_id: shellCourseId, column_id: columnId, component_id: target.componentId, excluded: false }
           : { course_id: shellCourseId, column_id: columnId, component_id: null, excluded: true };
-      const { error } = await table.upsert(row, { onConflict: 'course_id,column_id' });
+      const { error } = await table.upsert(row, { onConflict: 'owner_id,course_id,column_id' });
       if (error) throw error;
     },
     onSettled: () => {

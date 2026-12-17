@@ -147,6 +147,9 @@ function document(overrides: Partial<WorkspaceDocument> = {}): WorkspaceDocument
 }
 
 /** Fake ports that record every call in order; each answer can be replaced. */
+/** The signed-in account in the fakes: the upload key's prefix (Phase 28, 248). */
+const ACCOUNT = '0f1e2d3c-4b5a-4968-8776-655443322110';
+
 function fakePorts(overrides: Partial<UploadFlowPorts> = {}) {
   const log: string[] = [];
   const seen: Record<string, unknown[]> = {};
@@ -163,6 +166,7 @@ function fakePorts(overrides: Partial<UploadFlowPorts> = {}) {
       },
       removeObject: async (...args) => note('removeObject', args),
     },
+    accountId: async () => ACCOUNT,
     digest: async (...args) => {
       note('digest', args);
       return HASH;
@@ -566,20 +570,20 @@ describe('uploadFile', () => {
     expect(log).toEqual([]);
   });
 
-  it('stores a Markdown file with no reported type as text/markdown, under u/ and its hash', async () => {
+  it('stores a Markdown file with no reported type as text/markdown, under u/, the account and its hash', async () => {
     const { ports, log, seen } = fakePorts();
     const markdown = new File(['# Notes'], 'Week 5 notes.md', { type: '' });
     await expect(uploadFile(markdown, 'BIO.110', ports)).resolves.toEqual({ kind: 'registered', id: 30, state: 'stored' });
     expect(log).toEqual(['digest', 'findBySha256', 'putObject', 'signUrl', 'register']);
-    expect(seen.putObject).toEqual([`u/${HASH}`, markdown, 'text/markdown']);
-    expect(seen.signUrl).toEqual([`u/${HASH}`, WORKSPACE_UPLOAD_LINK_SECONDS]);
+    expect(seen.putObject).toEqual([`u/${ACCOUNT}/${HASH}`, markdown, 'text/markdown']);
+    expect(seen.signUrl).toEqual([`u/${ACCOUNT}/${HASH}`, WORKSPACE_UPLOAD_LINK_SECONDS]);
   });
 
   it('makes the key from the hash whatever the file is called', async () => {
     for (const name of ['../../etc/passwd.txt', 'u/other.txt', 'résumé final (2).txt']) {
       const { ports, seen } = fakePorts();
       await uploadFile(new File(['abc'], name), null, ports);
-      expect(seen.putObject?.[0]).toBe(`u/${HASH}`);
+      expect(seen.putObject?.[0]).toBe(`u/${ACCOUNT}/${HASH}`);
     }
   });
 
@@ -592,7 +596,7 @@ describe('uploadFile', () => {
         title: 'lab.PDF',
         mime: 'application/pdf',
         byteSize: 3,
-        signedUrl: `https://signed/u/${HASH}`,
+        signedUrl: `https://signed/u/${ACCOUNT}/${HASH}`,
         signedUrlExpiresAt: '2026-10-21T10:00:00.000Z',
         courseId: 'BIO.110',
       },
@@ -609,7 +613,7 @@ describe('uploadFile', () => {
       state: 'stored',
     });
     expect(log).toEqual(['digest', 'findBySha256', 'putObject', 'signUrl']);
-    expect(seen.putObject?.[0]).toBe(`u/${HASH}`);
+    expect(seen.putObject?.[0]).toBe(`u/${ACCOUNT}/${HASH}`);
     const [call] = stub.calls.filter((entry) => entry.target === 'workspace_upload_register');
     expect((call.args[0] as Record<string, unknown>).p_title).toBe('A'.repeat(199));
   });

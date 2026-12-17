@@ -112,7 +112,7 @@ begin
 
   select string_agg(p.tablename || '.' || p.policyname || ':' || p.cmd || ':' || array_to_string(p.roles, '+'),
                     ', ' order by p.tablename collate "C", p.policyname collate "C") into v_got
-    from pg_policies p where p.schemaname = 'public' and p.tablename = any (v_tabs);
+    from pg_policies p where p.policyname not like '%\_tenant\_job' /* Phase 28 (247) */ and p.schemaname = 'public' and p.tablename = any (v_tabs);
   if v_got is distinct from
      'workspace_conversation_state.workspace_conversation_state_owner_select:SELECT:authenticated, '
      'workspace_profile.workspace_profile_owner_select:SELECT:authenticated, '
@@ -123,9 +123,9 @@ begin
   end if;
   select string_agg(p.policyname, ', ' order by p.policyname collate "C") into v_got
     from pg_policies p
-   where p.schemaname = 'public' and p.tablename = any (v_tabs)
-     and coalesce(p.qual, '') || ' ' || coalesce(p.with_check, '') not like '%app_owner()%';
-  if v_got is not null then v_fail := v_fail || format('these policies do not name app_owner(): %s', v_got); end if;
+   where p.policyname not like '%\_tenant\_job' /* Phase 28 (247) */ and p.schemaname = 'public' and p.tablename = any (v_tabs)
+     and coalesce(p.qual, '') || ' ' || coalesce(p.with_check, '') not like '%owner_id = ( SELECT auth.uid() AS uid)%';  -- Phase 28 (243)
+  if v_got is not null then v_fail := v_fail || format('these policies do not test owner_id = auth.uid(): %s', v_got); end if;
 
   -- No column of the trace tables could hold text.
   select string_agg(c.relname || '.' || a.attname, ', ' order by c.relname collate "C", a.attname collate "C")
@@ -313,7 +313,7 @@ begin
   end if;
 
   -- A stranger cannot.
-  if pg_temp.w76_try('authenticated', v_other::text, format('select public.workspace_document_delete(%s, false)', v_doc)) <> '42501' then
+  if pg_temp.w76_try('authenticated', v_other::text, format('select public.workspace_document_delete(%s, false)', v_doc)) <> '22023' then  -- Phase 28 (248): another account's item does not exist for it
     raise exception 'FAIL 4: a stranger deleting a remembered item did not end in 42501';
   end if;
   v_out := pg_temp.w76_call('authenticated', v_owner::text, format('public.workspace_document_delete(%s, false)', v_doc));

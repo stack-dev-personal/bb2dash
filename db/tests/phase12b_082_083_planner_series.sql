@@ -696,7 +696,8 @@ begin
         'starts_at','2027-10-07T18:00:00-04:00','ends_at','2027-10-07T19:00:00-04:00',
         'time_zone','America/New_York','all_day',false)));
     raise exception 'FAIL a stranger created series %', v_series;
-  exception when insufficient_privilege then null;
+  -- Phase 28: a uid with no account fails on the owner's foreign key to auth.users (23503).
+  exception when insufficient_privilege or foreign_key_violation then null;
   end;
 
   begin
@@ -740,7 +741,7 @@ begin
   end if;
 
   if (select count(*) from pg_policies
-       where schemaname = 'public' and tablename = 'planner_event_series') <> 4 then
+       where policyname not like '%\_tenant\_job' /* Phase 28 (247) */ and schemaname = 'public' and tablename = 'planner_event_series') <> 4 then
     raise exception 'FAIL planner_event_series does not have four policies';
   end if;
 end $$;

@@ -16,6 +16,32 @@
 > the six-step acceptance script on 2026-09-16). Phase 9 merged 2026-09-15 (PR #10), Phase 8
 > 2026-09-14 (PR #8). Convention: see root `CLAUDE.md`.
 
+## Phase 28: tenancy, second half (246-249), 2026-12-10: built on the same branch, NOT applied to prod
+
+Per-account natural keys and `ON CONFLICT` targets (246; courses keyed `(owner_id, id)` with text ids,
+Stack's pick); background jobs run under row security as the role `tenant_job`, each acting for the
+account that owns its job row (247); per-account term state in `term_enrollments` and `v_my_terms`,
+the Workspace's signed-in RPCs open to any account for its own rows (248); the single-tenant bridge
+off (249). Search, the materials reads, the Workspace search and the Google push each read one
+account (F-1 to F-3, built: the functions in 248, the code in this PR). Locally 61 of 115 units pass
+at every step, the same set with the bridge off; `phase28_tenancy_isolation.sql` (14 checks) passes
+and catches planted leaks. The whole sprint's chain (240-249, 260-264, 250-254, 270-273) applies
+clean locally. Cut-over plan: `docs/planning/sprint-4-saas/131_SPRINT4_CUTOVER_RUNBOOK.md`; after
+Fall grades, on Stack's word.
+
+## Phase 28: tenancy foundation, first half (240-245), 2026-12-10: built on a branch, NOT applied to prod
+
+Every owned table carries `owner_id`, back-filled to Stack; every policy tests `owner_id = (select
+auth.uid())`; foreign keys are `(owner_id, key)`; sign-up is invite-only `@syr.edu`; crawls land only
+through `bb_raw_put`; Storage is scoped per owner. A single-tenant bridge keeps today's jobs writing as
+Stack and refuses any second account until the second half (course uuid key, tenant-scoped natural keys,
+every job naming its owner, 246-249). Proven on a local supabase/postgres 17 with the whole chain
+(`scripts/tenancy-localdb/`): `db/tests/phase28_tenancy_isolation.sql` passes and catches each planted
+leak; across all 115 units nothing that passes on main fails on the branch (58 to 66 passing locally). Brief:
+`docs/planning/sprint-4-saas/128_PHASE28_tenancy.md` (design decisions D-1 to D-9, what was not verified,
+the cut-over steps). Next: the second half on the same branch; the cut-over waits for Fall grades and
+Stack's word.
+
 ## Where the product is
 
 **Backend foundation complete and live; GUI v1 deployed; retrieval polished; course page rebuilt Classroom-style (Phase 8); sync loop live (Phase 9); gradebook mirrored and shown as Blackboard's numbers, submissions catalogued, staged uploads (Phase 10a); planner week grid, Google Calendar push and announcements bell (Phase 11); planner events created in bb2dash and pushed to Google (Phase 11b); grade model on the Grades screens (Phase 10b), since Phase 12b one deterministic "graded so far" figure per course (10b's what-if and target solver removed).**
