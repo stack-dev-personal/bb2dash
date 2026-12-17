@@ -44,7 +44,7 @@ Live in prod (Supabase `bb2dash`, ref `goultdzqcavefcgnifdy`):
 | Due-date override (221, 2026-10-26) | `assignment_progress.due_override` (timestamptz, app-owned, no sync writes it) wins over Blackboard's date in `v_work_items` (new columns `bb_due_at`, `due_overridden`) and `v_calendar_push_items`; a statement trigger marks the Google calendar dirty when it changes. Set from the assignment details ("Your plan" → Due date + optional Due time; clearing the date resets it; Planned start/finish removed from the form on his review); the detail page and the planner popover read "your date (Blackboard: …)". One row set by hand at Stack's request: ECN.304/quiz-5 = 2026-10-22 15:30 New York |
 | Auth | one user (`emstacho@syr.edu`, uid `fd0b7c9d…`) created; **RLS owner-scoped** (migration 020, W-9 done) — every authenticated policy is `auth.uid() = public.app_owner()`, owner resolved by email; signups disabled 2026-09-10 per Stack (a dashboard setting SQL cannot read; 1 auth user on 2026-09-24) |
 
-## Sprint 4, Phase 27: new-semester onboarding, 2026-12-10: built on `claude/project-thread-u8p1ai`, draft PR #148, NOT merged (held for the real Spring shells, Stack 2026-12-10); 230 APPLIED to prod byte-identical on Stack's word; 231 written, NOT applied
+## Sprint 4, Phase 27: new-semester onboarding, 2026-12-10: built on `claude/project-thread-u8p1ai`, draft PR #148, NOT merged (held for the real Spring shells, Stack 2026-12-10); 230 and 231 APPLIED to prod byte-identical on Stack's word
 
 Sprint 4 (intake `docs/planning/sprint-4-saas/122_SPRINT4_INTAKE.md`) turns bb2dash toward a multi-user product. Stack
 answered the intake with "go with recommended defaults" (2026-12-10), with two changes: other students' Blackboard
@@ -73,7 +73,7 @@ PRs and migration blocks (240, 250, 260, 270); this section is Phase 27 only.
 * **Not verified**: a real Spring 2027 shell binding (none exists yet); the MySlice paste against Stack's own schedule
   (the parser follows PeopleSoft's list view and reports any line it cannot read); the full SQL suite as
   `db_test_runner` (no credential in the cloud session); Stack's own look at the screen on the preview.
-* **Locked shells (2026-12-17, migration 231, NOT applied)**: Stack's eight SPRING27 shells reached his
+* **Locked shells (2026-12-17, migration 231, APPLIED 07:16Z on Stack's word, stored statements md5 = repo file md5 `ec663740...`)**: Stack's eight SPRING27 shells reached his
   memberships between 2026-12-14 11:06Z and 12-15 06:01Z, visible but locked; Stack: locked is a possible
   first state of a new semester, never a required one. The crawler now asks two cheap reads first
   (`courseLockState`) and posts a refused course as one `course_locked` row instead of crawling it (an empty
@@ -85,7 +85,7 @@ PRs and migration blocks (240, 250, 260, 270); this section is Phase 27 only.
   Gates: sync tsc clean, vitest 212 of 212; web tsc and eslint clean on the changed files, crawler, onboarding,
   rail and token-audit files 284 of 284. Not verified: which flags Blackboard sets on a locked shell (kept raw
   from the next crawl on) and a live locked-then-open bind (waits for SPRING27 to be entered and to open).
-* **Next**: apply 231 on Stack's word, rebuild `sync` alone again, then Stack enters SPRING27 on the screen;
+* **Next**: Stack rebuilds `sync` alone again (the crawler's locked check), then enters SPRING27 on the screen;
   earlier: Stack rebuilds `sync` alone from this branch (`docker compose up -d --build sync` in bb2dash-stack, never
   while a sync is open; until then the old image keeps crawling Fall 2026 only, which is still correct), his look at
   the preview, his Spring 2027 schedule entered on the screen, then his merge word.
