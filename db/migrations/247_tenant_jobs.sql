@@ -33,6 +33,19 @@
 -- the runner logins (sync_runner, workspace_runner, inbox_apply_runner, workspace_ingest_runner) and
 -- postgres run raw SQL; PostgREST clients cannot issue SET, and acting_owner() prefers auth.uid(),
 -- so a signed-in user is always scoped to themselves whatever the setting says.
+--
+-- NEEDS 231 (Phase 27, course access) applied first: bind_expected_courses below is 231's body with
+-- the act-for line added, and transform_tick_account() takes 231's transform_tick by rename.
+
+do $$
+begin
+  if not exists (select 1 from information_schema.columns
+                  where table_schema = 'public' and table_name = 'courses' and column_name = 'bb_access')
+     or position('course_locked' in (select prosrc from pg_proc
+                                       where oid = to_regprocedure('public.transform_tick()'))) = 0 then
+    raise exception '247: apply Phase 27''s 231 (courses.bb_access, course_locked) first';
+  end if;
+end $$;
 
 -- ---------------------------------------------------------------------------------------------
 -- 1. the role
@@ -2436,15 +2449,20 @@ CREATE OR REPLACE FUNCTION public.bind_expected_courses(p_run_id uuid)
  SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
+-- 247 over 231's body (Phase 27: binds 'course_locked' rows too and records courses.bb_access).
 declare
   r record;
   v_code text;
   v_bound int := 0;
   v_unmatched int := 0;
+  v_locked int := 0;
+  v_opened int := 0;
   v_n int;
 begin
   -- 247: act for the account this job belongs to; from here on row security scopes every read and write.
   perform private.act_for_run(p_run_id);
+  -- a. Bind: a crawled shell ('course') or a refused one ('course_locked') that resolves to no
+  --    course binds to the ONE expected course carrying its code.
   for r in
     select b.bb_course_id, b.payload->'course'->>'name' as course_name,
            (select e->>'name'
@@ -2452,7 +2470,7 @@ begin
              where m.run_id = p_run_id and m.kind = 'memberships' and e->>'id' = b.bb_course_id
              limit 1) as membership_name
       from bb_raw b
-     where b.run_id = p_run_id and b.kind = 'course'
+     where b.run_id = p_run_id and b.kind in ('course', 'course_locked')
        and b.bb_course_id is not null
        and bb_resolve_course(b.bb_course_id) is null
   loop
@@ -2470,7 +2488,32 @@ begin
     get diagnostics v_n = row_count;
     if v_n = 1 then v_bound := v_bound + 1; else v_unmatched := v_unmatched + 1; end if;
   end loop;
-  return jsonb_build_object('bound', v_bound, 'unmatched', v_unmatched);
+
+  -- b. Access: what this run found for each course it reached. A shell posted both ways in one run
+  --    (it cannot be, but if it were) reads 'open': a full crawl is the stronger evidence.
+  with seen as (
+    select bb_resolve_course(b.bb_course_id) as course_id,
+           case when bool_or(b.kind = 'course') then 'open' else 'locked' end as access
+      from bb_raw b
+     where b.run_id = p_run_id and b.kind in ('course', 'course_locked')
+       and b.bb_course_id is not null
+     group by 1
+  ),
+  changed as (
+    update courses c
+       set bb_access = s.access,
+           bb_access_at = now()
+      from seen s
+     where s.course_id is not null and c.id = s.course_id
+       and c.bb_access is distinct from s.access
+    returning s.access
+  )
+  select count(*) filter (where access = 'locked'), count(*) filter (where access = 'open')
+    into v_locked, v_opened
+    from changed;
+
+  return jsonb_build_object('bound', v_bound, 'unmatched', v_unmatched,
+                            'locked', v_locked, 'opened', v_opened);
 end $function$;
 
 CREATE OR REPLACE FUNCTION public.material_history_record(p_run_id uuid)

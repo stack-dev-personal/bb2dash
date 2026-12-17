@@ -621,6 +621,24 @@ begin
   if public.inbox_apply_act() is distinct from b then v_fail := v_fail || '12h inbox_apply_act did not act for B'::text; end if;
   perform set_config('bb2dash.acting_owner', '', true);
 
+  -- 12i (231 in 247). a locked shell in B's crawl marks B's course locked and never A's, though both
+  -- courses carry the same Blackboard shell id
+  update public.courses set bb_id = '_t28_shell' where id in ('A28.101', 'B28.101');
+  insert into public.bb_raw (run_id, bb_course_id, kind, payload, owner_id)
+  values ('f28f0000-0000-4000-8000-0000000000b1', '_t28_shell', 'course_locked', '{"locked": true}'::jsonb, b);
+  insert into public.agent_requests (kind, scope, state, params, note, run_id, owner_id)
+  values ('sync', 'all', 'claimed', '{}'::jsonb, 'phase28 B locked crawl', 'f28f0000-0000-4000-8000-0000000000b1', b);
+  v := public.bind_expected_courses('f28f0000-0000-4000-8000-0000000000b1')::text;
+  if (v::jsonb ->> 'locked') is distinct from '1' then v_fail := v_fail || format('12i bind_expected_courses for B: %s', v); end if;
+  if (select bb_access from public.courses where owner_id = b and id = 'B28.101') is distinct from 'locked'
+     or (select bb_access from public.courses where owner_id = a and id = 'A28.101') is not null then
+    v_fail := v_fail || '12i a locked shell in B''s crawl did not mark B''s course alone'::text;
+  end if;
+  update public.courses set bb_id = null, bb_access = null, bb_access_at = null where id in ('A28.101', 'B28.101');
+  delete from public.agent_requests where run_id = 'f28f0000-0000-4000-8000-0000000000b1';
+  delete from public.bb_raw where run_id = 'f28f0000-0000-4000-8000-0000000000b1';
+  perform set_config('bb2dash.acting_owner', '', true);
+
   -- 12f. the tick runs once for each account
   v := (public.transform_tick() ->> 'accounts');
   if v::int <> (select count(*) from public.profiles) then v_fail := v_fail || format('12f tick accounts %s', v); end if;
