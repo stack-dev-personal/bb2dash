@@ -210,4 +210,6 @@ begin
   end if;
 end $$;
 
+select 'phase27_231_course_access: PASS' as result;
+
 rollback;
