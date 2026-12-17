@@ -28,7 +28,7 @@ import {
   useSealTerm,
   useTermRecords,
 } from '@/lib/queries.archive';
-import { formatSeenAt, pickCourseGrade, scoreText, useCourseGrades, type CourseGradeRow } from '@/lib/queries.grades';
+import { pickCourseGrade, scoreText, useCourseGrades, type CourseGradeRow } from '@/lib/queries.grades';
 import { gradedSoFarCardFigure, type GradedSoFarResult } from '@/lib/graded-so-far';
 import type { CourseFigureState } from '@/lib/grade-figure-run';
 import { useCourseFigures } from '@/lib/use-course-figures';
@@ -38,6 +38,7 @@ import {
   archivedTerms,
   buildSealRecords,
   dayText,
+  stampDayText,
   termDisplayCourses,
   type ArchiveCourse,
   type ArchiveTerm,
@@ -180,7 +181,9 @@ function TotalsRow({ label, totals }: { label: string; totals: GpaResult }) {
   return (
     <tr className={styles.totals}>
       <th scope="row">{label}</th>
-      <td className={tokens.mono}>{totals.gpaMilli === null ? '' : creditsText(totals.credits)}</td>
+      <td className={tokens.mono} data-label="Credits toward the GPA">
+        {totals.gpaMilli === null ? '' : creditsText(totals.credits)}
+      </td>
       <td>
         {totals.gpaMilli === null ? (
           <span className={styles.absence}>no GPA yet</span>
@@ -191,8 +194,10 @@ function TotalsRow({ label, totals }: { label: string; totals: GpaResult }) {
           </span>
         )}
       </td>
-      <td className={tokens.mono}>{totals.gpaMilli === null ? '' : gradePointsText(totals.pointsMilliTenths)}</td>
-      <td colSpan={3} />
+      <td className={tokens.mono} data-label="Grade points">
+        {totals.gpaMilli === null ? '' : gradePointsText(totals.pointsMilliTenths)}
+      </td>
+      <td colSpan={3} className={styles.filler} />
     </tr>
   );
 }
@@ -467,7 +472,7 @@ function CourseRow({
         </Link>
         <span className={styles.courseTitle}>{course.title}</span>
       </td>
-      <td>
+      <td data-label="Credits">
         <input
           className={`${tokens.input} ${styles.credits}`}
           type="text"
@@ -479,7 +484,7 @@ function CourseRow({
           disabled={save.isPending}
         />
       </td>
-      <td>
+      <td data-label="Official grade">
         <select
           className={`${tokens.input} ${styles.grade}`}
           aria-label={`Official grade for ${course.code}`}
@@ -507,22 +512,22 @@ function CourseRow({
           </span>
         )}
       </td>
-      <td>
+      <td data-label="Grade points">
         {points === null ? (
           <span className={styles.absence}>{record?.officialGrade ? 'not counted' : ''}</span>
         ) : (
           <span className={tokens.mono}>{gradePointsText(points)}</span>
         )}
       </td>
-      <td>
+      <td data-label={sealed ? 'Graded so far (frozen)' : 'Graded so far'}>
         <FigureCell figure={figure} state={sealed ? null : (live ?? { figure: null, error: null })} />
       </td>
-      <td>
+      <td data-label="Blackboard total">
         <span className={total === null ? styles.absence : tokens.mono}>{totalText(total)}</span>
       </td>
-      <td>
+      <td data-label="Last synced">
         <span className={syncedAt === null ? styles.absence : undefined}>
-          {syncedAt === null ? 'never' : formatSeenAt(syncedAt)}
+          {syncedAt === null ? 'never' : stampDayText(syncedAt)}
         </span>
       </td>
     </tr>

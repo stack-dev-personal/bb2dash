@@ -421,6 +421,8 @@ describe('a sealed term', () => {
     expect(within(row).getByText('88.5%')).toBeInTheDocument();
     expect(within(row).getByText('442.5 / 500 (B+)')).toBeInTheDocument();
     expect(within(row).queryByText('91.2%')).toBeNull();
+    // A past term's dates carry their year.
+    expect(within(row).getByText('Jun 1, 2026')).toBeInTheDocument();
   });
 
   it('says no record where a sealed course has none, instead of a figure', () => {

@@ -53,6 +53,32 @@
   width: 100%;
   border-collapse: collapse;
   font-size: var(--text-sm);
+  /* Fixed shares, so every term's table lines up with the one above it. */
+  table-layout: fixed;
+}
+
+.table th:nth-child(1) {
+  width: 22%;
+}
+
+.table th:nth-child(2) {
+  width: 8%;
+}
+
+.table th:nth-child(3) {
+  width: 16%;
+}
+
+.table th:nth-child(4) {
+  width: 10%;
+}
+
+.table th:nth-child(5) {
+  width: 20%;
+}
+
+.table th:nth-child(6) {
+  width: 14%;
 }
 
 .table th {
@@ -103,7 +129,8 @@
 }
 
 .grade {
-  min-width: var(--size-120);
+  width: 100%;
+  max-width: var(--size-120);
 }
 
 .gpa {
@@ -195,5 +222,30 @@
 
   .table td:first-child {
     grid-column: 1 / -1;
+  }
+
+  /* The header row is gone at this width, so each cell carries its own label. */
+  .table td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    font-family: var(--font-body);
+    font-size: var(--text-xs);
+    color: var(--color-muted);
+    margin-bottom: var(--space-1);
+  }
+
+  .table tfoot th:nth-child(1) {
+    grid-column: 1 / -1;
+    width: auto;
+    border-top: 0;
+    padding: 0;
+  }
+
+  .table tfoot td:first-of-type {
+    grid-column: auto;
+  }
+
+  .filler {
+    display: none;
   }
 }
