@@ -33,13 +33,27 @@ the same result either way.
 
 ## The steps
 
-### Step 1. Enter the term and its courses (any time after registration)
+### Step 1. Nothing to enter: the term finds itself (migration 232)
 
-On **Terms and courses** (account menu, `/onboarding`): the term's name, code and dates, and its courses,
-pasted from MySlice's list view or typed. Each course is saved as expected and reads **Waiting for
-Blackboard**. The term is `planned`, so `sync_crawl_scope()` adds it to the crawl from the next sync on.
+Every sync stores Blackboard's course list (the memberships row). From it, the fold (`onboard_from_memberships`,
+run first in the stage `bind_courses`):
 
-Nothing here depends on Blackboard: it works in state 0, 1 or 2.
+- creates each term **newer than every term bb2dash knows** as `planned`, named as Blackboard names it
+  ("Spring 2027", code SPRING27). Older terms (last spring, the years before) are never created. Its dates
+  are the season's usual Syracuse dates, marked **estimated** (`terms.dates_estimated`); they only widen
+  the calendar read, and changing them clears the mark;
+- creates each of that term's courses from its shell name (subject, number, section, title) and binds it
+  to the shell at once (`source = 'blackboard'`). Student memberships only; organizations and names that
+  carry no shell code are ignored.
+
+The sync after that crawls the new term (`sync_crawl_scope()` names every planned term).
+
+What Blackboard's list cannot give: the exact term dates, credits, meeting times and rooms, and lecture
+versus lab (every shell, both halves of a pair included, becomes its own course).
+
+**Optional: entering a term by hand.** On **Terms and courses** a person can still enter a term Blackboard
+does not list yet, with its courses (pasted from MySlice or typed). Each reads **Waiting for Blackboard**
+and binds when its shell appears; what the person typed (title, kind, credits) is kept.
 
 ### Step 2. Shells appear (state 1, when it happens)
 
@@ -85,8 +99,10 @@ as it was.
   EAR 111 M001 and M008, EAR 105 M020 and M023. The two EAR pairs are two sections of one course each
   (likely lecture with a lab or recitation); each section is entered as its own course, with its own kind.
 - Fall 2026 is still `active` (its end date, 2026-12-15, has passed); the rollover is Stack's step 4.
-- No SPRING27 term had been entered when the shells appeared, so nothing bound yet. That is fine: binding
-  happens on the first sync after step 1, whichever state the shells are in by then.
+- No SPRING27 term had been entered when the shells appeared. Stack (2026-12-17): "I shouldn't need to enter
+  anything", which 232 answers. Replayed on a local copy of the schema (Postgres container, migrations 001 to
+  232) with his real course list: SPRING27 and its eight courses were created and bound, then read locked
+  on an all-locked crawl, then one read open.
 - Not known yet: which flags Blackboard's memberships list sets on a locked shell. Since 231 the crawler
   keeps them raw (`available`, `availability` on each memberships entry); the first sync after the `sync`
   rebuild records them, and this document should then name them.
@@ -95,7 +111,7 @@ as it was.
 
 | After | Check |
 |---|---|
-| Step 1 | The term card lists every course as Waiting for Blackboard; `select sync_crawl_scope()` names the term |
+| Step 1 | The new term's card reads "estimated: found on Blackboard" with every course listed; `select sync_crawl_scope()` names the term; stage `bind_courses` counts `terms_created` and `courses_created` |
 | Step 2 | Each course reads Locked on Blackboard (or On Blackboard if it already opened); the sync's log line names the locked courses; `sync_stage_runs` stage `bind_courses` counts `bound` and `locked` |
 | Step 3 | Each course reads On Blackboard; its content and gradebook appear |
 | Step 4 | The rail shows only the new term; the old term reads archived |
@@ -105,3 +121,9 @@ as it was.
 Phase 28 (tenancy, migration 248) moves a term's status to a per-account table (`term_enrollments`) and
 `sync_crawl_scope()` to the operator's terms. Access (`bb_access`) and binding stay on `courses`, keyed per
 owner there. The states and steps above do not change.
+
+## Known gaps
+
+- A course dropped before the term starts stays in the term (Blackboard stops listing it; nothing removes it yet).
+- A merged shell (`...MERGED.SPRING27...`) and its section shells each become a course when both are listed.
+- Rollover stays one press: archiving Fall stops its crawl while its last grades may still be posting.

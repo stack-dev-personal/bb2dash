@@ -32,8 +32,8 @@ const { TermOnboarding, rowProblem, courseStatus } = await import('@/components/
 
 const ok = <T,>(data: T) => ({ data, isPending: false, isError: false, isSuccess: true, error: null });
 
-const FALL = { id: 'FALL26', name: 'Fall 2026', startDate: '2026-08-24', endDate: '2026-12-15', status: 'active', bbTermName: 'Fall 2026' };
-const SPRING = { id: 'SPRING27', name: 'Spring 2027', startDate: '2027-01-12', endDate: '2027-05-08', status: 'planned', bbTermName: 'Spring 2027' };
+const FALL = { id: 'FALL26', name: 'Fall 2026', startDate: '2026-08-24', endDate: '2026-12-15', status: 'active', bbTermName: 'Fall 2026', datesEstimated: false };
+const SPRING = { id: 'SPRING27', name: 'Spring 2027', startDate: '2027-01-12', endDate: '2027-05-08', status: 'planned', bbTermName: 'Spring 2027', datesEstimated: true };
 
 beforeEach(() => {
   h.save.mutate.mockReset();
@@ -58,6 +58,8 @@ describe('TermOnboarding', () => {
     render(<TermOnboarding />);
     const spring = screen.getByRole('article', { name: 'Spring 2027' });
     expect(within(spring).getByText('Waiting for Blackboard')).toBeInTheDocument();
+    expect(within(spring).getByText(/estimated: found on Blackboard/)).toBeInTheDocument();
+    expect(within(screen.getByRole('article', { name: 'Fall 2026' })).queryByText(/estimated/)).toBeNull();
     expect(within(screen.getByRole('article', { name: 'Fall 2026' })).getByText('On Blackboard')).toBeInTheDocument();
     fireEvent.click(within(spring).getByRole('button', { name: 'Remove IST 445 M001' }));
     expect(h.withdraw.mutate).toHaveBeenCalledWith('IST.445');

@@ -27,6 +27,8 @@ export interface Term {
   endDate: string;
   status: TermStatus;
   bbTermName: string | null;
+  /** The term was created from Blackboard's course list and its dates are the season's estimate (232). */
+  datesEstimated: boolean;
 }
 
 export interface TermCourse {
@@ -52,6 +54,7 @@ export const termKeys = {
 } as const;
 
 const UNDEFINED_COLUMN = '42703';
+const TERM_COLUMNS = 'id, name, start_date, end_date, status, bb_term_name';
 const TERM_COURSE_COLUMNS = 'id, subject, number, section, title_short, kind, credits, schedule_text, provisioning, bound_at';
 
 function errorCode(error: unknown): string | null {
@@ -74,6 +77,7 @@ export function toTerm(row: Record<string, unknown>): Term {
     endDate: text(row.end_date, 'terms.end_date'),
     status,
     bbTermName: typeof row.bb_term_name === 'string' ? row.bb_term_name : null,
+    datesEstimated: row.dates_estimated === true,
   };
 }
 
@@ -98,15 +102,16 @@ export function termsOptions() {
   return queryOptions({
     queryKey: termKeys.terms(),
     queryFn: async (): Promise<TermsAnswer> => {
-      const { data, error } = await untypedClient()
-        .from('terms')
-        .select('id, name, start_date, end_date, status, bb_term_name')
-        .order('start_date', { ascending: true });
+      const read = (columns: string) =>
+        untypedClient().from('terms').select(columns).order('start_date', { ascending: true });
+      let { data, error } = await read(`${TERM_COLUMNS}, dates_estimated`);
+      // Before migration 232 there is no dates_estimated: read without it (every term's dates are its own).
+      if (error && errorCode(error) === UNDEFINED_COLUMN) ({ data, error } = await read(TERM_COLUMNS));
       if (error) {
         if (errorCode(error) === UNDEFINED_COLUMN) return { notMigrated: true, terms: [] };
         throw error;
       }
-      return { notMigrated: false, terms: ((data ?? []) as Record<string, unknown>[]).map(toTerm) };
+      return { notMigrated: false, terms: ((data ?? []) as unknown as Record<string, unknown>[]).map(toTerm) };
     },
   });
 }
