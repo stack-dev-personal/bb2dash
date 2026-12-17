@@ -75,6 +75,21 @@ function itemOf(candidate: ExamplePrompt, items: readonly WorkItem[]): WorkItem 
   return items.find((item) => item.item_kind === candidate.itemKind && item.item_id === candidate.itemId) ?? null;
 }
 
+/** The longest title a suggestion's question carries. */
+export const SUGGESTION_TITLE_MAX = 120;
+
+/**
+ * A Blackboard title as it goes into a question: one line, no double quotes
+ * (the question quotes it), at most 120 characters. A title is a professor's
+ * text, and a pressed suggestion sends it as the reader's own words, so it goes
+ * in short and inside quotes, not as free text.
+ */
+export function titleInPrompt(title: string): string {
+  const oneLine = title.replace(/["\u201c\u201d]/g, "'").replace(/\s+/g, ' ').trim();
+  const points = Array.from(oneLine);
+  return points.length <= SUGGESTION_TITLE_MAX ? oneLine : `${points.slice(0, SUGGESTION_TITLE_MAX - 1).join('').trimEnd()}\u2026`;
+}
+
 function materialsFor(candidate: ExamplePrompt, input: ExampleInput): AssistantSuggestion | null {
   const item = itemOf(candidate, input.items);
   if (item === null) return null;
@@ -84,7 +99,11 @@ function materialsFor(candidate: ExamplePrompt, input: ExampleInput): AssistantS
     kind: 'materials',
     action: 'ask',
     label: materialsSuggestionLabel(facts),
-    prompt: materialsSuggestionPrompt({ ...facts, date: dateWords(candidate.dueOn) }),
+    prompt: materialsSuggestionPrompt({
+      course: facts.course,
+      title: titleInPrompt(item.title),
+      date: dateWords(candidate.dueOn),
+    }),
     course: courseDisplayIdOf(item.course_id, input.courses),
     // The middle tier: its planning turn writes the searches that find an item's files.
     depth: 'standard',
