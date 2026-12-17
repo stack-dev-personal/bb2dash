@@ -138,6 +138,8 @@ const CLUSTER_MAP: ClusterMap = [
   ['web/src/components/grades/', 'screens-b'],
   ['web/src/components/materials/', 'screens-b'],
   ['web/src/components/workspace/', 'screens-b'],
+  // The assistant bubble (Phase 33) is the Workspace's second screen.
+  ['web/src/components/assistant/', 'screens-b'],
 ];
 
 /** The path's cluster, or why it has none. */

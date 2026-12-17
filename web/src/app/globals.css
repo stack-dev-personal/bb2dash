@@ -290,6 +290,13 @@
   --size-report-card-min: 11rem;
   --size-report-card-max: 16rem;
 
+  /* the assistant bubble (Phase 33): its round button, its panel, and how far both sit from the window's edge */
+  --size-assistant-launcher: 52px;
+  --size-assistant-icon: 26px;
+  --size-assistant-width: 400px;
+  --size-assistant-height: 620px;
+  --size-assistant-inset: 20px;
+
   /* — colours the sweeps need, at today's values (the light block redeclares each) — */
   --color-scrim: rgba(0, 0, 0, 0.5);
   --color-scrim-popout: color-mix(in srgb, var(--color-bg) 72%, transparent);

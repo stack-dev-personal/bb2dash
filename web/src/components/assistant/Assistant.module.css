@@ -1,0 +1,335 @@
+/* The assistant bubble (Phase 33, brief 133), on Phase 22's tokens: a round
+   button at the bottom left of the window and, over it, a panel the size of a
+   support chat. Black, grey and white; nothing here is red. The button is the
+   ink, as a primary is; inside the panel Ask is the one primary. Tokens only:
+   the bubble's own lengths are --size-assistant-* in globals.css. */
+
+/* — where it sits ———————————————————————————————————————————————————————
+   Fixed to the window's bottom left, under the item popout's backdrop (60) and
+   the planner's popover (55), over the bar's menus (30). The host is a column
+   as wide as its contents and takes no press itself, so the page beside the
+   button stays in reach. */
+.host {
+  position: fixed;
+  left: var(--size-assistant-inset);
+  bottom: var(--size-assistant-inset);
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+  pointer-events: none;
+}
+.host > * {
+  pointer-events: auto;
+}
+
+/* — the round button ———————————————————————————————————————————————————— */
+.launcher {
+  composes: btnPrimary from '@/styles/tokens.module.css';
+  flex: none;
+  width: var(--size-assistant-launcher);
+  height: var(--size-assistant-launcher);
+  padding: 0;
+  box-shadow: var(--shadow-lg);
+  font-size: var(--size-assistant-icon);
+}
+.launcher svg {
+  width: var(--size-assistant-icon);
+  height: var(--size-assistant-icon);
+  fill: currentColor;
+}
+
+/* — the panel ——————————————————————————————————————————————————————————
+   A floating panel draws its own edge and gets the drop (globals.css,
+   "elevation"). It is as tall as the window allows over the button, and never
+   taller than its own length. */
+.panel {
+  display: flex;
+  flex-direction: column;
+  width: min(var(--size-assistant-width), calc(100vw - 2 * var(--size-assistant-inset)));
+  height: min(
+    var(--size-assistant-height),
+    calc(100dvh - var(--nav-height) - var(--size-assistant-launcher) - 3 * var(--size-assistant-inset))
+  );
+  min-height: 0;
+  overflow: hidden;
+  border: var(--size-underline) solid var(--color-divider);
+  border-radius: var(--radius-day);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-lg);
+  transition:
+    opacity var(--motion-enter) var(--ease-out),
+    transform var(--motion-enter) var(--ease-out);
+}
+@starting-style {
+  .panel {
+    opacity: 0;
+    transform: translateY(var(--motion-shift));
+  }
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex: none;
+  padding: var(--space-3) var(--space-4);
+  border-bottom: var(--size-underline) solid var(--color-divider);
+  background: var(--color-panel);
+}
+
+.title {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-weight: var(--font-heading-weight);
+  font-size: var(--text-lg);
+  line-height: 1.2;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+/* An icon button of the header: a quiet square with a full pointer target. */
+.action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--size-32);
+  height: var(--size-32);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-text);
+  font-size: var(--size-18);
+  cursor: pointer;
+  transition: var(--motion-control);
+}
+.action:hover {
+  background: var(--color-hover);
+}
+.action:active {
+  background: var(--color-active);
+}
+.action svg {
+  width: var(--size-18);
+  height: var(--size-18);
+  fill: currentColor;
+}
+
+/* — one chat: the messages over the dock ———————————————————————————————— */
+.chat {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+/* The sources view is up: the chat keeps its state and draws nothing. */
+.chat[hidden] {
+  display: none;
+}
+
+/* The page's message column, in the bubble's own frame: the panel is the card,
+   so the column gives up its ring, its ground and its bound, and scrolls in the
+   room the dock leaves. */
+.messages {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.messages > div {
+  max-height: none;
+  min-height: 0;
+  padding: var(--space-4);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.welcome {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  flex: 1 1 auto;
+  overflow-y: auto;
+}
+.welcomeLine {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-weight: var(--font-heading-weight);
+  font-size: var(--text-xl);
+  line-height: 1.25;
+}
+.welcomeDetail {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  color: var(--color-muted);
+}
+
+.dock {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  flex: none;
+  padding: var(--space-3) var(--space-4) var(--space-4);
+  border-top: var(--size-underline) solid var(--color-divider);
+  background: var(--color-panel);
+}
+
+/* A read or a write that failed: the app's one error form. */
+.problem {
+  composes: errorNotice from '@/styles/tokens.module.css';
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  font-size: var(--text-sm);
+}
+
+/* — the suggested tasks ————————————————————————————————————————————————
+   In an empty chat they wrap, one under the other when they are long. Under a
+   conversation they are one line that scrolls sideways, so the messages keep
+   the room. */
+.suggestionsBlock {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.suggestions[data-compact] {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  /* room for the focus ring, which the scroll box would clip */
+  padding: var(--size-4);
+  margin: calc(var(--size-4) * -1);
+}
+
+.suggestionItem {
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
+}
+.suggestions[data-compact] .suggestionItem {
+  flex: none;
+  max-width: 78%;
+}
+
+.suggestion {
+  composes: btnSecondary from '@/styles/tokens.module.css';
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  min-height: var(--size-28);
+  overflow: hidden;
+  font-size: var(--text-sm);
+  font-weight: var(--font-weight-medium);
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* — the box ————————————————————————————————————————————————————————————— */
+.composer {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-2);
+}
+
+.box {
+  composes: input from '@/styles/tokens.module.css';
+  flex: 1 1 auto;
+  min-width: 0;
+  resize: none;
+  line-height: 1.45;
+}
+
+.ask {
+  composes: btnPrimary from '@/styles/tokens.module.css';
+  flex: none;
+  min-height: var(--size-36);
+}
+
+/* — one answer's sources, in place of the chat ——————————————————————————— */
+.sourcesView {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.sourcesHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex: none;
+  padding: var(--space-2) var(--space-4);
+  border-bottom: var(--size-underline) solid var(--color-divider);
+}
+
+.back {
+  composes: btnGhost from '@/styles/tokens.module.css';
+  font-size: var(--text-sm);
+}
+
+.sourcesHeading {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-muted);
+}
+
+.sourcesBody {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-4);
+}
+
+/* — the phone ——————————————————————————————————————————————————————————
+   Under 720 px the panel is a sheet over the whole window below the bar, and
+   the round button is its Close, which the header has. Every press target is
+   44 px. */
+@media (max-width: 720px) {
+  .host[data-open] {
+    inset: var(--nav-height) 0 0 0;
+    align-items: stretch;
+    gap: 0;
+  }
+  .host[data-open] .launcher {
+    display: none;
+  }
+  .host[data-open] .panel {
+    width: 100%;
+    height: 100%;
+    border-inline: 0;
+    border-bottom: 0;
+    border-radius: 0;
+  }
+  .action {
+    width: var(--size-44);
+    height: var(--size-44);
+  }
+  .ask,
+  .suggestion {
+    min-height: var(--size-44);
+  }
+}

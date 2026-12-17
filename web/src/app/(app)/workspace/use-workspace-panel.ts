@@ -75,7 +75,7 @@ export interface PanelRows {
 }
 
 /** The blocks of one request's stored answer, for the Sources tab's cited order. */
-function blocksOf(rows: PanelRows, requestId: number | null): readonly AnswerBlock[] {
+export function blocksOf(rows: PanelRows, requestId: number | null): readonly AnswerBlock[] {
   if (requestId === null) return NO_BLOCKS;
   const answer = rows.messageRows.find(
     (message) => message.role === 'assistant' && message.request_id === requestId && message.finished,

@@ -1,5 +1,6 @@
 import { redirect } from 'next/navigation';
 import { Suspense, type ReactNode } from 'react';
+import { AssistantBubble } from '@/components/assistant/AssistantBubble';
 import { ContentPane } from '@/components/shell/ContentPane';
 import { CourseSidebar } from '@/components/shell/CourseSidebar';
 import { ItemPopout } from '@/components/popout/ItemPopout';
@@ -23,6 +24,10 @@ import styles from './Shell.module.css';
  * The popout host reads the query string, so it sits behind a Suspense boundary
  * — without one, `useSearchParams` would opt every static screen in this group
  * out of prerendering.
+ *
+ * The assistant bubble (Phase 33) is mounted last: a round button fixed to the
+ * window's bottom left that opens the Workspace assistant in a small panel. It
+ * reads nothing until it is opened.
  *
  * Below the bar the shell is one flex row: the course rail, then the content
  * column, which takes every pixel the rail leaves (no `--content-max` cap here
@@ -57,6 +62,8 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
         <Suspense fallback={null}>
           <ItemPopout />
         </Suspense>
+        {/* The assistant's round button, bottom left, on every screen but /workspace (Phase 33). */}
+        <AssistantBubble userId={user.id} />
       </div>
     </SidebarProvider>
   );

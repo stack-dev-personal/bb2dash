@@ -43,7 +43,6 @@ import { useState } from 'react';
 import { Composer } from '@/components/workspace/Composer';
 import {
   isMissingConversation,
-  useCancelWorkspaceRequest,
   workspaceErrorReason,
   type WorkspaceMessage,
   type WorkspaceRequest,
@@ -55,9 +54,8 @@ import { proposalsProblemLine, type WorkspaceProposal } from '@/lib/workspace-pr
 import { MessageList } from './MessageList';
 import { ServiceStatus } from './ServiceStatus';
 import { buildTurns, emptyColumnOf, type LiveStream } from './thread';
+import { useStop } from './use-stop';
 import styles from './ThreadView.module.css';
-
-const NONE_STOPPED: ReadonlySet<number> = new Set();
 
 /**
  * What went wrong, one line each, in the reason it came with. A refusal is the
@@ -82,45 +80,6 @@ function problemLines(failed: {
   if (ask && !isMissingConversation(ask)) lines.push(askProblemLine(workspaceErrorReason(ask)));
   if (stop) lines.push(stopProblemLine(workspaceErrorReason(stop)));
   return lines;
-}
-
-/**
- * Stop. The request is marked the moment the button is pressed; the stream is
- * told once the cancel answers true, so nothing it sends for that request
- * moves the page any more. A cancel that fails or comes too late marks nothing.
- *
- * A Stop that failed is reported only while the request it was pressed on is
- * the open one (`openRequest`, as the rows have it): once that request has
- * finished there is nothing left to stop, and the next one never had Stop
- * pressed on it.
- */
-function useStop(
-  conversationId: string,
-  openRequest: WorkspaceRequest | null,
-  markStopped: (requestId: number) => void,
-) {
-  const [stopped, setStopped] = useState<ReadonlySet<number>>(NONE_STOPPED);
-  const cancel = useCancelWorkspaceRequest(conversationId);
-  const failedOnOpen = openRequest !== null && openRequest.id === cancel.variables;
-
-  function stop(requestId: number) {
-    const unmark = () => setStopped((ids) => new Set([...ids].filter((id) => id !== requestId)));
-    setStopped((ids) => new Set([...ids, requestId]));
-    cancel.mutate(requestId, {
-      onSuccess: (changed) => {
-        if (changed) markStopped(requestId);
-        else unmark();
-      },
-      onError: unmark,
-    });
-  }
-
-  return {
-    stopped,
-    stop,
-    error: failedOnOpen ? cancel.error : null,
-    pending: cancel.isPending,
-  };
 }
 
 export interface ThreadProps {
