@@ -150,8 +150,13 @@ One row per account, term and display course. Key `(owner_id, term_id, course_id
 | `official_grade`, `official_grade_at` | the student | One of SU's symbols; null until entered |
 | `sealed_at` | `seal_term` | null on a row that holds only an official grade so far |
 
-Row security: the owner reads; **writes only through the functions** (no insert, update or delete
-policy for `authenticated`), so a record cannot be edited around the checks.
+Row security: the owner reads, inserts and updates their own rows (`owner_id = (select auth.uid())`),
+and **nobody but `tenant_job` can delete one** (no delete grant or policy for `authenticated`). The
+functions below are SECURITY INVOKER, like 230's and 248's, so they write as the caller under these
+policies. A direct write around the functions is still held to the same rules, because the rules live on
+the table: the check constraints (`term_figure_ok`, the grade symbols, credits 0 to 12, sealed means a
+figure) and a row trigger that refuses a course that is not a parent course of that term. What a direct
+write could do is change one's own figure; decision 1 below is why that is acceptable.
 
 ### 4.4 Functions (all SECURITY INVOKER, the caller's row security decides, as in 230 and 248)
 
@@ -169,17 +174,26 @@ policy for `authenticated`), so a record cannot be edited around the checks.
 
 ### 4.5 The web app
 
-- **`/archive`** ("Archive" in the account menu, "Past terms" on Grades). One section per archived term,
-  newest first: its state, the Blackboard close date, a row per course (code, title, credits, graded so
-  far, Blackboard's total, official grade, last synced, a link to the course page), the term's GPA, and a
-  cumulative GPA across terms above them all.
+- **`/archive`** ("Archive" in the account menu, "Past terms" on Grades). It reads as a transcript
+  (Stack's answer to question 2): one section per archived term, newest first, with its state and the
+  Blackboard close date, then a table of course (code, title, a link to the course page), credits,
+  official grade and grade points, closed by the term's totals row (credits toward the GPA, GPA, grade
+  points) and, once two terms are archived, a "Cumulative through" row and a cumulative GPA above them
+  all. To the right of the transcript columns sits what Blackboard showed: graded so far, Blackboard's
+  total, last synced. The page's first line says it is unofficial: the grades are typed in from MySlice
+  and only the terms archived here are in it.
 - **GPA** (`web/src/lib/term-gpa.ts`, pure): grade points times credits over credits, from official grades
   only, SU's table, **truncated** to three decimals as SU does. Under it the screen names what it covers
   ("4 of 5 courses, 13 credits") and what it leaves out and why (no official grade yet, no credits, P or
   WD not counted). No GPA is ever derived from a Blackboard figure.
-- **Current screens narrow by term**: `useCurrentCourseIds()` gives the courses of terms that are not
-  archived; Today, the Planner's week and the Grades screen filter by it. Course pages, materials, search
-  and the Workspace do not, so an archived course stays reachable and searchable.
+- **An archived term is hidden everywhere except the Archive** (Stack's answer to question 4). One seam,
+  `web/src/lib/current-courses.ts` (`useArchivedShellIds`, `useCurrentCourseDisplay`,
+  `useCurrentCourses`): Today, the Planner's week and its course picker, Grades, the materials browser,
+  the search panel (its course filter and its results) and the Workspace's course menu, file picker and
+  example prompts list current courses only. The Archive links to each old course's own page, which
+  still opens and carries a line saying the course is archived, with the way back. While a read is in
+  flight, failed, or 280 is not applied, nothing is hidden: a current course is never dropped by a slow
+  read.
 - **Terms and courses** (Phase 27's screen): an archived term's card reads Wrapping up or Sealed and
   links to the Archive; the active term gets "End this term".
 - Before 280 is applied the Archive screen says it needs 280 and offers nothing to press, and the current
@@ -202,7 +216,24 @@ policy for `authenticated`), so a record cannot be edited around the checks.
 4. **An Incomplete counts as F** in SU's rule. The screen says so on the row rather than hiding it.
 5. **The close date is Syracuse's rule**, written as one function. Another school needs its own rule;
    `profiles.school` (Phase 28) is where that would branch.
-6. **Stacked branch.** This phase's web work extends Phase 27's screen, so the branch is stacked on #148
+6. **Hidden in the web app, not yet in the assistant's retrieval.** Every list and picker hides an
+   archived term. The two server-side searches (the `search` edge function's SQL and the Workspace
+   assistant's `workspace_search`) still rank an archived term's passages when the scope is "All
+   courses": the web search drops those hits after they come back, and the assistant can still quote
+   them. Excluding them inside the index means redefining the search functions of frozen blocks (121,
+   190 to 199) that Phase 28's 248 wraps, and that needs the real chain with pgvector and the retrieval
+   eval, which a cloud session cannot run. It is slotted as 281; see section 7.
+7. **The transcript shows only what a sourced rule gives.** Credits, official grade, grade points (points
+   per credit times credits, table F) and GPA. It does not show "attempted" or "earned" credits: those
+   follow rules (repeats, Incompletes, flagged courses) this phase has not sourced, and the app's rule is
+   no fabricated numbers.
+8. **Nothing is deleted, and deleting a course row is the one thing that must never be offered.**
+   `sessions`, `assignment_progress`, `reading_progress` and a dozen other tables reference `courses`
+   with `on delete cascade` (001), so removing a course or a term row would take the class sessions and
+   the planner notes with it. Stack's answer to question 3 is that files may go and notes and sessions
+   must stay; any later "free the space" step therefore removes file bytes, file text and embeddings
+   only, by file, and leaves every course, term, session, note, conversation and memory row alone.
+9. **Stacked branch.** This phase's web work extends Phase 27's screen, so the branch is stacked on #148
    and the draft PR is opened against #148's branch. Its migration needs 248 (Phase 28) and guards for it.
 
 ## 6. Security and data handling
@@ -218,9 +249,14 @@ policy for `authenticated`), so a record cannot be edited around the checks.
 
 ## 7. What this phase does not do (and what is slotted next)
 
-- **No deletion or slimming.** A sealed term keeps its files, text and embeddings. For a multi-user
-  product, storage per account will matter; a "slim this term" step (drop raw crawl payloads and file
-  text, keep records and gradebook rows) is a phase of its own, after real size numbers (question 3).
+- **No deletion or slimming yet.** A sealed term keeps its files, text and embeddings. Stack's answer to
+  question 3 allows a sealed term's course files to be archived or deleted, and requires that notes and
+  sessions are kept. A "free this term's space" step (file bytes in Storage, `bb_file_text`,
+  `bb_text_embeddings`, raw crawl payloads; never a course, term, session, planner note, Workspace
+  conversation or memory row) is slotted as its own migration (282), by an explicit, confirmed action on
+  a sealed term, after real size numbers. It would also take the term out of both searches for good.
+- **Server-side search (281).** See decision 6. Until then the assistant's "All courses" retrieval can
+  still read an archived term's files.
 - **The Workspace assistant's planner feed** still lists an archived term's assignments. Its functions are
   in frozen blocks (190 to 199, 202); narrowing the feed is a follow-up with its own migration.
 - **Google Calendar**: events already pushed for an archived term stay in the calendar as history. The
@@ -241,11 +277,29 @@ on steps D, E or F. Until then Fall 2026 simply stays active and syncing, which 
 before 280 is on: 230's version drops Fall from the crawl the same minute. Planned terms are crawled
 anyway, so Spring's shells bind and fill while Fall stays active.
 
+**280 guards 248's `sync_crawl_scope()` by its md5.** 280 replaces that function with 248's body plus
+one arm, so it first checks that the body it is replacing is the one it copied (or its own, so that it
+re-applies). If #150 changes that body before the cut-over, 280 stops with a clear message and its copy
+and guard must be brought up to date.
+
 Tests: `db/tests/phase32_280_term_archive.sql` (states, the crawl scope across the window, seal checks,
-reopen, official grades, two accounts, grants); web unit tests for the GPA arithmetic (SU's table, the
-truncation, each left-out reason), the record builder, the narrowing hook, and the screen's states.
+reopen, official grades, two accounts, grants, direct writes around the functions); web unit tests for
+the GPA and grade point arithmetic (SU's table, the truncation, each left-out reason), the row pinning
+and the frozen figure (its keys and the grade symbols read from migration 280 itself), the record
+builder, the narrowing seam, each list that reads the seam, and the screen's states.
+
+Proof so far: `scripts/archive-localdb/run.sh` applies 280 twice as a non-superuser on plain Postgres 16
+over a stub of the schema as 249 leaves it (`db/tests/stubs/phase32_after_249.sql`), then runs the unit.
+It has **not** run over the real 001 to 249 chain: a cloud session cannot pull the Supabase Postgres
+image. That run is owed before the cut-over, on Phase 28's `scripts/tenancy-localdb`.
 
 ## 9. Questions for Stack (recommended default in bold; the build follows the defaults)
+
+**Answered 2026-12-17** (in the project chat, where they were numbered 2 to 6): question 1 "1", read as
+(a), two steps with a manual seal; question 2 "It should essentially be a transcript"; question 3
+"archived files like class media/content can be archived or deleted. any notes and sessions from a class
+should be retained however (for training data)"; question 4 (c); question 5 (a). What each changed is in
+4.5 and in decisions 6 to 8.
 
 1. **When does a finished term stop syncing?**
    (a) **Two steps: it leaves the current screens when you move on, keeps syncing until Blackboard closes
