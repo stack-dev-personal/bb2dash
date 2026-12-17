@@ -3,7 +3,8 @@
 import { MARK_CHAR, Mark, MarkedLabel } from '@/components/shell/icons';
 import { useId, useMemo } from 'react';
 import Link from 'next/link';
-import { courseCode, useCourses, type CourseSummary } from '@/lib/queries';
+import { courseCode, type CourseSummary } from '@/lib/queries';
+import { useCurrentCourses } from '@/lib/current-courses';
 import { FileOpenAction } from '@/components/materials/FileOpenAction';
 // The reading ladder is a different ladder (resolveReadingRoute); it still
 // drives the stored-file button directly.
@@ -407,7 +408,8 @@ function CourseBlock({
  * ------------------------------------------------------------------------ */
 
 export function MaterialsBrowser() {
-  const courses = useCourses();
+  // Phase 32: an archived term's files are reached from the Archive, through the course's own page.
+  const courses = useCurrentCourses();
   const files = useCurrentFiles();
   const readings = useReadings();
   const syllabiQ = useCourseSyllabi();

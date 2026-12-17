@@ -10,7 +10,8 @@
 
 import { useId, type ReactNode } from 'react';
 import tokens from '@/styles/tokens.module.css';
-import { courseCode, useCourses } from '@/lib/queries';
+import { courseCode } from '@/lib/queries';
+import { useCurrentCourses } from '@/lib/current-courses';
 import { COMMON_TIME_ZONES } from '@/lib/planner-zone';
 import { SERIES_FREQS, SERIES_FREQ_LABELS, type SeriesFreq } from '@/lib/planner-recurrence';
 import {
@@ -346,7 +347,7 @@ export function CourseField({
   onChange: (value: string) => void;
   error?: string;
 }) {
-  const courses = useCourses();
+  const courses = useCurrentCourses();
   const list = courses.data ?? [];
   const known = value === '' || list.some((course) => course.id === value);
   return (

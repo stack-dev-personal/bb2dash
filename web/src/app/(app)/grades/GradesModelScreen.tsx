@@ -13,13 +13,14 @@
  */
 
 import { useMemo } from 'react';
-import { useCourseDisplay } from '@/lib/queries.today';
+import { useCurrentCourseDisplay } from '@/lib/current-courses';
 import { useCourseFigures } from '@/lib/use-course-figures';
 import { linkStates } from '@/lib/grade-model-view';
 import { GradesScreen, type GradesFiguresProps } from './GradesScreen';
 
 export function GradesModelScreen() {
-  const coursesQ = useCourseDisplay();
+  // Phase 32: the courses of terms that are not archived; a past term's grades are on /archive.
+  const coursesQ = useCurrentCourseDisplay();
   const courses = useMemo(() => coursesQ.data ?? [], [coursesQ.data]);
 
   const { figures, items } = useCourseFigures(courses);

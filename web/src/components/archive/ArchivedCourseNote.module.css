@@ -1,0 +1,8 @@
+/* The archived-term line on a course page (Phase 32). Tokens only. */
+
+.note {
+  composes: card from '@/styles/tokens.module.css';
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+  margin: 0 0 var(--space-4);
+}

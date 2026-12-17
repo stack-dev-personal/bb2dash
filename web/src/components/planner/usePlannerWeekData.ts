@@ -14,6 +14,8 @@
 import { useMemo } from 'react';
 import { isQueryLoading } from '@/components/shared/QueryState';
 import { useWorkItemsWindow, type WorkItem } from '@/lib/queries.today';
+import { useArchivedShellIds } from '@/lib/current-courses';
+import { dropArchivedItems } from '@/lib/term-archive';
 import {
   assignLanes,
   expandMeetings,
@@ -188,19 +190,23 @@ export function usePlannerWeekData(
   const itemsQuery = useWorkItemsWindow(view.weekStart, view.weekEnd);
   const eventsQuery = usePlannerEventsWindow(view.weekStart, view.weekEnd);
 
+  // Phase 32: classes and work of a term the account has archived are not on the week; they stay on
+  // their course pages and in the Archive. A meeting pattern with no last day would otherwise repeat
+  // into the next term.
+  const archived = useArchivedShellIds();
   const placedMeetings = useMemo(
     () =>
       expandMeetings(
-        toMeetingPatterns(meetingsQuery.data ?? []),
+        toMeetingPatterns(dropArchivedItems(meetingsQuery.data ?? [], archived)),
         view,
         sessionsQuery.data ?? [],
       ),
-    [meetingsQuery.data, sessionsQuery.data, view],
+    [meetingsQuery.data, archived, sessionsQuery.data, view],
   );
 
   const placedItems = useMemo(
-    () => placeWorkItems(itemsQuery.data ?? [], view),
-    [itemsQuery.data, view],
+    () => placeWorkItems(dropArchivedItems(itemsQuery.data ?? [], archived), view),
+    [itemsQuery.data, archived, view],
   );
 
   const placedEvents = useMemo(

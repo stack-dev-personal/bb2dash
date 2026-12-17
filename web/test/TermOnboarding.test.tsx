@@ -10,6 +10,8 @@ const h = vi.hoisted(() => ({
   save: { mutate: vi.fn(), isPending: false, isError: false, error: null },
   activate: { mutate: vi.fn(), isPending: false, isError: false, error: null },
   withdraw: { mutate: vi.fn(), isPending: false, isError: false, error: null },
+  end: { mutate: vi.fn(), isPending: false, isError: false, error: null },
+  archive: { data: undefined } as unknown,
 }));
 
 vi.mock('@/lib/supabase/client', () => ({
@@ -28,6 +30,20 @@ vi.mock('@/lib/queries.terms', async (importOriginal) => {
   };
 });
 
+// Phase 32: the archive's reads and its one write on this screen. `archive` is null in the Phase 27
+// tests (280 not applied), so those see the screen exactly as Phase 27 built it.
+vi.mock('@/lib/queries.archive', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/queries.archive')>();
+  return { ...actual, useMyTerms: () => h.archive, useArchiveTerm: () => h.end };
+});
+vi.mock('next/link', () => ({
+  default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => (
+    <a href={href} {...rest}>
+      {children}
+    </a>
+  ),
+}));
+
 const { TermOnboarding, rowProblem, courseStatus } = await import('@/components/onboarding/TermOnboarding');
 
 const ok = <T,>(data: T) => ({ data, isPending: false, isError: false, isSuccess: true, error: null });
@@ -39,6 +55,8 @@ beforeEach(() => {
   h.save.mutate.mockReset();
   h.activate.mutate.mockReset();
   h.withdraw.mutate.mockReset();
+  h.end.mutate.mockReset();
+  h.archive = { data: { notMigrated: true, terms: [] } };
   h.terms = ok({ notMigrated: false, terms: [FALL, SPRING] });
   h.courses = {
     FALL26: ok([{ id: 'IST.323', subject: 'IST', number: '323', section: 'M002', title: 'Intro to Cybersecurity', kind: 'lecture', credits: 3, scheduleText: null, provisioning: 'bound', boundAt: null, bbAccess: 'open' }]),
@@ -122,5 +140,54 @@ describe('courseStatus (231)', () => {
     expect(courseStatus({ provisioning: 'bound', bbAccess: 'open' })).toBe('On Blackboard');
     // Not said yet (before 231, or before a crawl reached it): a bound course is on Blackboard.
     expect(courseStatus({ provisioning: 'bound', bbAccess: null })).toBe('On Blackboard');
+  });
+});
+
+describe('TermOnboarding with the archive (Phase 32, migration 280)', () => {
+  const archiveTerm = (id: string, name: string, status: string, archiveState: string | null) => ({
+    id, name, startDate: '2026-08-24', endDate: '2026-12-15', status, archiveState, sealedAt: null, wrapUpUntil: archiveState ? '2027-01-31' : null,
+  });
+
+  it('offers neither End nor an Archive link before 280 is applied', () => {
+    render(<TermOnboarding />);
+    expect(screen.queryByRole('button', { name: 'End Fall 2026' })).toBeNull();
+    expect(screen.queryByRole('link', { name: /Archive/ })).toBeNull();
+  });
+
+  it('ends the active term only after a second press, and says it keeps syncing', () => {
+    h.archive = { data: { notMigrated: false, terms: [archiveTerm('FALL26', 'Fall 2026', 'active', null)] } };
+    render(<TermOnboarding />);
+    const fall = screen.getByRole('article', { name: 'Fall 2026' });
+    fireEvent.click(within(fall).getByRole('button', { name: 'End Fall 2026' }));
+    expect(h.end.mutate).not.toHaveBeenCalled();
+    const confirm = within(fall).getByRole('group', { name: 'Confirm ending Fall 2026' });
+    expect(confirm).toHaveTextContent(/keeps syncing until Blackboard closes its courses or you seal it/);
+    fireEvent.click(within(confirm).getByRole('button', { name: 'End the term' }));
+    expect(h.end.mutate).toHaveBeenCalledWith('FALL26', expect.anything());
+  });
+
+  it('tells the rollover what 280 changed: the old term keeps syncing', () => {
+    h.archive = { data: { notMigrated: false, terms: [archiveTerm('FALL26', 'Fall 2026', 'active', null)] } };
+    render(<TermOnboarding />);
+    const spring = screen.getByRole('article', { name: 'Spring 2027' });
+    fireEvent.click(within(spring).getByRole('button', { name: 'Make Spring 2027 the active term' }));
+    expect(within(spring).getByRole('group', { name: 'Confirm the rollover' })).toHaveTextContent(
+      /Fall 2026 moves to the Archive.*keeps syncing until Blackboard closes its courses or you seal it/,
+    );
+  });
+
+  it('labels an archived term by where it stands and links to the Archive', () => {
+    h.terms = ok({ notMigrated: false, terms: [{ ...FALL, status: 'archived' }, { ...SPRING, status: 'active' }] });
+    h.archive = {
+      data: {
+        notMigrated: false,
+        terms: [archiveTerm('FALL26', 'Fall 2026', 'archived', 'wrapping_up'), archiveTerm('SPRING27', 'Spring 2027', 'active', null)],
+      },
+    };
+    render(<TermOnboarding />);
+    const fall = screen.getByRole('article', { name: 'Fall 2026' });
+    expect(within(fall).getByText('Wrapping up')).toBeInTheDocument();
+    expect(within(fall).getByRole('link', { name: 'Open Fall 2026 in the Archive' })).toHaveAttribute('href', '/archive');
+    expect(within(fall).queryByRole('button', { name: 'End Fall 2026' })).toBeNull();
   });
 });

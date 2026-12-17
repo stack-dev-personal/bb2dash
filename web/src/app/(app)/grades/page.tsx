@@ -1,4 +1,6 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
+import tokens from '@/styles/tokens.module.css';
 import { GradesModelScreen } from './GradesModelScreen';
 import styles from '../Shell.module.css';
 
@@ -23,6 +25,10 @@ export default function GradesPage() {
           <span className={styles.kicker}>Standing</span>
           <h1 className={styles.title}>Grades</h1>
         </div>
+        {/* Phase 32: this screen is the current terms; a finished term's grades are in the Archive. */}
+        <Link href="/archive" className={tokens.btnGhost}>
+          Past terms
+        </Link>
       </header>
 
       <GradesModelScreen />

@@ -278,6 +278,10 @@ export function TopNav({ userEmail }: { userEmail: string | null }) {
               <Link href="/onboarding" className={styles.ddRow} role="menuitem" onClick={user.close}>
                 Terms and courses
               </Link>
+              {/* Phase 32: past terms, their grade records and the GPA from official grades. */}
+              <Link href="/archive" className={styles.ddRow} role="menuitem" onClick={user.close}>
+                Archive
+              </Link>
               <button type="button" className={styles.ddRow} role="menuitem" onClick={signOut}>
                 Sign out
               </button>

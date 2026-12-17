@@ -40,6 +40,11 @@ vi.mock('@/lib/supabase/client', () => ({
 
 const idle = { isPending: false, isFetching: false, isError: false, error: null };
 
+// Phase 32: no term is archived in this suite, so the screen lists every course it is given.
+vi.mock('@/lib/queries.archive', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/queries.archive')>();
+  return { ...actual, useMyTerms: () => ({ data: undefined }), useArchiveCourses: () => ({ data: undefined }) };
+});
 vi.mock('@/lib/queries.today', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/queries.today')>();
   return {
