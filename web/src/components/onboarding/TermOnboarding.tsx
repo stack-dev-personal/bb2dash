@@ -13,9 +13,17 @@
  *
  * Writes go through the four functions 230 adds, never a table write, so the database checks every
  * value again. Until 230 is applied the page says so and offers nothing to press.
+ *
+ * Phase 32 (migration 280): an archived term's card says where it stands (wrapping up, ready to
+ * seal, sealed) and links to the Archive, where its grades are; the active term can be ended with no
+ * successor ("End this term"). Both appear only once 280 is applied.
  */
 
+import Link from 'next/link';
 import { useMemo, useState, type FormEvent } from 'react';
+
+import { useArchiveTerm, useMyTerms } from '@/lib/queries.archive';
+import { ARCHIVE_STATE_LABEL, type ArchiveTerm } from '@/lib/term-archive';
 
 import {
   useActivateTerm,
@@ -61,6 +69,7 @@ export function courseStatus(c: Pick<TermCourse, 'provisioning' | 'bbAccess'>): 
 
 export function TermOnboarding() {
   const terms = useTerms();
+  const archive = useMyTerms();
 
   if (terms.isPending) return <p className={styles.state}>Loading terms…</p>;
   if (terms.isError) {
@@ -80,6 +89,8 @@ export function TermOnboarding() {
   }
 
   const list = terms.data.terms;
+  // Phase 32: the archive state of each term, and whether 280's functions exist to be called.
+  const archiveTerms = archive.data?.notMigrated === false ? archive.data.terms : null;
   return (
     <div className={styles.screen}>
       <section aria-labelledby="terms-heading" className={styles.section}>
@@ -88,7 +99,13 @@ export function TermOnboarding() {
         </h2>
         {list.length === 0 && <p className={styles.state}>No term yet.</p>}
         {list.map((term) => (
-          <TermCard key={term.id} term={term} activeName={list.find((t) => t.status === 'active')?.name ?? null} />
+          <TermCard
+            key={term.id}
+            term={term}
+            activeName={list.find((t) => t.status === 'active')?.name ?? null}
+            archive={archiveTerms?.find((t) => t.id === term.id) ?? null}
+            canEnd={archiveTerms !== null}
+          />
         ))}
       </section>
 
@@ -97,11 +114,26 @@ export function TermOnboarding() {
   );
 }
 
-function TermCard({ term, activeName }: { term: Term; activeName: string | null }) {
+function TermCard({
+  term,
+  activeName,
+  archive,
+  canEnd,
+}: {
+  term: Term;
+  activeName: string | null;
+  /** This term as the Archive reads it (280), or null before 280 or while that read is in flight. */
+  archive: ArchiveTerm | null;
+  /** 280 is applied, so `archive_term` exists. */
+  canEnd: boolean;
+}) {
   const courses = useTermCourses(term.id);
   const activate = useActivateTerm();
   const withdraw = useWithdrawCourse();
+  const end = useArchiveTerm();
   const [confirming, setConfirming] = useState(false);
+  const [ending, setEnding] = useState(false);
+  const label = archive?.archiveState ? ARCHIVE_STATE_LABEL[archive.archiveState] : STATUS_LABEL[term.status];
 
   return (
     <article className={styles.card} aria-label={term.name}>
@@ -113,7 +145,7 @@ function TermCard({ term, activeName }: { term: Term; activeName: string | null 
             {term.datesEstimated ? ' (estimated: found on Blackboard)' : ''}
           </span>
         </div>
-        <span className={term.status === 'active' ? tokens.tagAccent : tokens.tagNeutral}>{STATUS_LABEL[term.status]}</span>
+        <span className={term.status === 'active' ? tokens.tagAccent : tokens.tagNeutral}>{label}</span>
       </header>
 
       {courses.isPending && <p className={styles.state}>Loading courses…</p>}
@@ -160,7 +192,9 @@ function TermCard({ term, activeName }: { term: Term; activeName: string | null 
         <div className={styles.confirm} role="group" aria-label="Confirm the rollover">
           <p className={styles.sub}>
             {activeName
-              ? `${activeName} will be archived: it stays readable and searchable, it is no longer synced, and it cannot be made active again here.`
+              ? canEnd
+                ? `${activeName} moves to the Archive: it stays readable and searchable, it keeps syncing until Blackboard closes its courses or you seal it, and it cannot be made active again here.`
+                : `${activeName} will be archived: it stays readable and searchable, it is no longer synced, and it cannot be made active again here.`
               : 'This becomes the term the planner and the course rail show.'}
           </p>
           <button
@@ -176,9 +210,39 @@ function TermCard({ term, activeName }: { term: Term; activeName: string | null 
           </button>
         </div>
       )}
-      {(activate.isError || withdraw.isError) && (
+      {term.status === 'archived' && archive?.archiveState && (
+        <Link href="/archive" className={tokens.btnGhost}>
+          Open {term.name} in the Archive
+        </Link>
+      )}
+      {term.status === 'active' && canEnd && !ending && (
+        <button type="button" className={tokens.btnGhost} onClick={() => setEnding(true)}>
+          End {term.name}
+        </button>
+      )}
+      {term.status === 'active' && canEnd && ending && (
+        <div className={styles.confirm} role="group" aria-label={`Confirm ending ${term.name}`}>
+          <p className={styles.sub}>
+            {term.name} moves to the Archive with no term active after it: it leaves Today, the Planner and Grades,
+            stays readable and searchable, keeps syncing until Blackboard closes its courses or you seal it, and
+            cannot be made active again here.
+          </p>
+          <button
+            type="button"
+            className={tokens.btnPrimary}
+            disabled={end.isPending}
+            onClick={() => end.mutate(term.id, { onSettled: () => setEnding(false) })}
+          >
+            End the term
+          </button>
+          <button type="button" className={tokens.btnGhost} onClick={() => setEnding(false)}>
+            Cancel
+          </button>
+        </div>
+      )}
+      {(activate.isError || withdraw.isError || end.isError) && (
         <p className={styles.error} role="alert">
-          {(activate.error ?? withdraw.error)?.message}
+          {(activate.error ?? withdraw.error ?? end.error)?.message}
         </p>
       )}
     </article>

@@ -15,7 +15,9 @@
 import { useState } from 'react';
 import { PopoutShell } from '@/components/popout/PopoutShell';
 import { fileTitle, useCurrentFiles, type BbFileRow } from '@/lib/queries.materials';
-import { useCourseDisplay, type CourseDisplay } from '@/lib/queries.today';
+import { useArchivedShellIds, useCurrentCourseDisplay } from '@/lib/current-courses';
+import type { CourseDisplay } from '@/lib/queries.today';
+import { dropArchivedItems } from '@/lib/term-archive';
 import { workspaceErrorReason } from '@/lib/queries.workspace';
 import { filterByTitle } from '@/lib/queries.workspace-files';
 import { useHydrated } from '@/lib/use-hydrated';
@@ -95,7 +97,8 @@ function Groups(props: { choices: readonly Choice[]; attachedIds: readonly numbe
 function Body(props: MaterialPickerProps & { filter: string }) {
   const hydrated = useHydrated();
   const files = useCurrentFiles();
-  const courses = useCourseDisplay();
+  const courses = useCurrentCourseDisplay();
+  const archived = useArchivedShellIds();
   if (!hydrated || files.isPending) return <p className={styles.line}>{MATERIALS_LOADING_LINE}</p>;
   if (files.error) {
     return (
@@ -104,8 +107,10 @@ function Body(props: MaterialPickerProps & { filter: string }) {
       </p>
     );
   }
-  if (files.data.length === 0) return <p className={styles.line}>{NO_MATERIALS_LINE}</p>;
-  const shown = filterByTitle(choicesOf(files.data, courses.data ?? []), props.filter);
+  // Phase 32: a file of an archived term is not offered here.
+  const current = dropArchivedItems(files.data, archived);
+  if (current.length === 0) return <p className={styles.line}>{NO_MATERIALS_LINE}</p>;
+  const shown = filterByTitle(choicesOf(current, courses.data ?? []), props.filter);
   if (shown.length === 0) return <p className={styles.line}>{NO_MATERIAL_MATCH_LINE}</p>;
   return <Groups choices={shown} attachedIds={props.attachedIds} onPick={props.onPick} />;
 }

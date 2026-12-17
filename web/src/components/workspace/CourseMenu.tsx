@@ -11,7 +11,8 @@
  * `useHydrated()` is true; a failed read leaves "All courses" and says why.
  */
 
-import { useCourseDisplay, type CourseDisplay } from '@/lib/queries.today';
+import { useCurrentCourseDisplay } from '@/lib/current-courses';
+import type { CourseDisplay } from '@/lib/queries.today';
 import { workspaceErrorReason } from '@/lib/queries.workspace';
 import { useHydrated } from '@/lib/use-hydrated';
 import {
@@ -61,7 +62,7 @@ function CourseItems(props: {
 
 export function CourseMenu({ course, onPick, disabled }: CourseMenuProps) {
   const hydrated = useHydrated();
-  const courses = useCourseDisplay();
+  const courses = useCurrentCourseDisplay();
   const [menu, trigger, anchor, menuRef] = useMenuButton();
   const rows = hydrated ? (courses.data ?? []) : [];
   const shown = course === null ? ALL_COURSES_LABEL : (rows.find((row) => row.display_id === course)?.code ?? course);

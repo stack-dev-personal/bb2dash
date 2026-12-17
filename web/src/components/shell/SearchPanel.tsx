@@ -2,7 +2,9 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { courseCode, useCourses } from '@/lib/queries';
+import { courseCode } from '@/lib/queries';
+import { useArchivedShellIds, useCurrentCourses } from '@/lib/current-courses';
+import { dropArchivedItems } from '@/lib/term-archive';
 import {
   MIN_QUERY_CHARS,
   SEMANTIC_SIMILARITY_MIN,
@@ -67,10 +69,15 @@ export function useMaterialSearch(onDone: () => void) {
   const [course, setCourse] = useState<string>(''); // '' = all courses
 
   const q = useDebounced(raw.trim(), DEBOUNCE_MS);
-  const coursesQuery = useCourses();
+  // Phase 32: an archived term is out of the filter and out of the results.
+  const coursesQuery = useCurrentCourses();
+  const archived = useArchivedShellIds();
 
   const search = useSearch({ q, course: course || null, mode });
-  const results = useMemo<SearchResult[]>(() => search.data?.results ?? [], [search.data]);
+  const results = useMemo<SearchResult[]>(
+    () => dropArchivedItems(search.data?.results ?? [], archived),
+    [search.data, archived],
+  );
 
   // The highlighted row belongs to one result set. A new query, mode, course or
   // answer starts again at the top: derived here during render rather than reset

@@ -20,7 +20,7 @@
  * shows "—" or an empty state; nothing is invented.
  */
 
-import { useId } from 'react';
+import { useId, useMemo } from 'react';
 import Link from 'next/link';
 import { HOME_COLLAPSE, UNDATED_SECTION, useCollapseState } from '@/lib/collapse-state';
 import tokens from '@/styles/tokens.module.css';
@@ -28,7 +28,6 @@ import { MARK_CHAR, Mark } from '@/components/shell/icons';
 import styles from './Today.module.css';
 import {
   courseCodeFromId,
-  useCourseDisplay,
   useSetItemStatus,
   trackerWindowStart,
   useTerm,
@@ -40,6 +39,8 @@ import {
   type WorkItem,
 } from '@/lib/queries.today';
 import type { ProgressStatus } from '@/lib/queries';
+import { useArchivedShellIds, useCurrentCourseDisplay } from '@/lib/current-courses';
+import { dropArchivedItems } from '@/lib/term-archive';
 import { itemQuery } from '@/lib/queries.popout';
 import { StatusSelect } from '@/components/tracker/StatusSelect';
 import { isQueryLoading, queryErrorMessage } from '@/components/shared/QueryState';
@@ -141,7 +142,10 @@ export function Today() {
     enabled: !termQ.isPending,
   });
   const undatedQ = useUndatedWorkItems();
-  const coursesQ = useCourseDisplay();
+  // Phase 32: Today is about the terms that are not archived. A finished term's courses and work
+  // are on /archive and its course pages; with nothing archived (or 280 not applied) nothing is hidden.
+  const archived = useArchivedShellIds();
+  const coursesQ = useCurrentCourseDisplay();
   const gradesQ = useCourseGrades();
   const courseFigures = useCourseFigures(coursesQ.data ?? EMPTY_COURSES);
   const setStatus = useSetItemStatus();
@@ -151,7 +155,11 @@ export function Today() {
     setStatus.mutate({ item: { item_kind: item.item_kind, item_id: item.item_id }, status });
   };
 
-  const items = windowQ.data ?? [];
+  const items = useMemo(() => dropArchivedItems(windowQ.data ?? [], archived), [windowQ.data, archived]);
+  const undatedItems = useMemo(
+    () => (undatedQ.data === undefined ? undefined : dropArchivedItems(undatedQ.data, archived)),
+    [undatedQ.data, archived],
+  );
   const weekMondayKey = isoDate(weekMonday);
   const weekSundayKey = isoDate(weekSunday);
   const todayKey = isoDate(today);
@@ -280,7 +288,7 @@ export function Today() {
 
       {/* ---- 3. Undated tray (S2-home-2): folded, just above Needs attention ---- */}
       <UndatedTray
-        items={undatedQ.data}
+        items={undatedItems}
         isPending={undatedQ.isPending}
         onStatusChange={handleStatus}
         pendingItemId={pendingId}

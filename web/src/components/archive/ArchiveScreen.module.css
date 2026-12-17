@@ -1,0 +1,251 @@
+/* /archive: past terms, their frozen grade records and the GPA from official grades (Phase 32). Tokens only. */
+
+.screen {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+
+.state {
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+  margin: 0;
+}
+
+.notice {
+  composes: card from '@/styles/tokens.module.css';
+  font-size: var(--text-sm);
+}
+
+.summary {
+  composes: card from '@/styles/tokens.module.css';
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.term {
+  composes: cardLg from '@/styles/tokens.module.css';
+  gap: var(--space-4);
+}
+
+.termHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-3);
+}
+
+.h2 {
+  font-family: var(--font-heading);
+  font-weight: var(--font-heading-weight);
+  font-size: var(--text-lg);
+  margin: 0;
+}
+
+.sub {
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+  margin: 0;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+  /* Fixed shares, so every term's table lines up with the one above it. */
+  table-layout: fixed;
+}
+
+.table th:nth-child(1) {
+  width: 22%;
+}
+
+.table th:nth-child(2) {
+  width: 8%;
+}
+
+.table th:nth-child(3) {
+  width: 16%;
+}
+
+.table th:nth-child(4) {
+  width: 10%;
+}
+
+.table th:nth-child(5) {
+  width: 20%;
+}
+
+.table th:nth-child(6) {
+  width: 14%;
+}
+
+.table th {
+  text-align: left;
+  font-weight: var(--font-weight-medium);
+  color: var(--color-muted);
+  padding: var(--space-2) var(--space-2) var(--space-2) 0;
+}
+
+.table td {
+  padding: var(--space-3) var(--space-2) var(--space-3) 0;
+  vertical-align: top;
+  border-top: 1px solid var(--color-divider);
+}
+
+.code {
+  font-family: var(--font-mono);
+  display: block;
+}
+
+.courseTitle {
+  display: block;
+  color: var(--color-muted);
+}
+
+.figure {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.letter {
+  font-weight: var(--font-weight-semibold);
+}
+
+.absence {
+  color: var(--color-muted);
+}
+
+.covers {
+  display: block;
+  color: var(--color-muted);
+  margin-top: var(--space-1);
+}
+
+.credits {
+  width: var(--size-60);
+}
+
+.grade {
+  width: 100%;
+  max-width: var(--size-120);
+}
+
+.gpa {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.gpaFigure {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+}
+
+.gpaValue {
+  font-family: var(--font-mono);
+  font-size: var(--text-lg);
+  font-weight: var(--font-weight-semibold);
+}
+
+.gpaLabel {
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+}
+
+.coverage {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.confirm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.blocked {
+  margin: 0;
+  padding-left: var(--space-4);
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+}
+
+.error {
+  display: block;
+  font-size: var(--text-sm);
+  color: var(--color-danger);
+  margin: 0;
+}
+
+.table tfoot th {
+  text-align: left;
+  font-weight: var(--font-weight-medium);
+  padding: var(--space-3) var(--space-2) var(--space-3) 0;
+  border-top: 1px solid var(--color-divider);
+}
+
+.totalGpa {
+  font-weight: var(--font-weight-semibold);
+}
+
+@media (max-width: 720px) {
+  .table thead {
+    display: none;
+  }
+
+  .table tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2);
+    padding: var(--space-3) 0;
+    border-top: 1px solid var(--color-divider);
+  }
+
+  .table td {
+    border-top: 0;
+    padding: 0;
+  }
+
+  .table td:first-child {
+    grid-column: 1 / -1;
+  }
+
+  /* The header row is gone at this width, so each cell carries its own label. */
+  .table td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    font-family: var(--font-body);
+    font-size: var(--text-xs);
+    color: var(--color-muted);
+    margin-bottom: var(--space-1);
+  }
+
+  .table tfoot th:nth-child(1) {
+    grid-column: 1 / -1;
+    width: auto;
+    border-top: 0;
+    padding: 0;
+  }
+
+  .table tfoot td:first-of-type {
+    grid-column: auto;
+  }
+
+  .filler {
+    display: none;
+  }
+}

@@ -44,6 +44,60 @@ Live in prod (Supabase `bb2dash`, ref `goultdzqcavefcgnifdy`):
 | Due-date override (221, 2026-10-26) | `assignment_progress.due_override` (timestamptz, app-owned, no sync writes it) wins over Blackboard's date in `v_work_items` (new columns `bb_due_at`, `due_overridden`) and `v_calendar_push_items`; a statement trigger marks the Google calendar dirty when it changes. Set from the assignment details ("Your plan" → Due date + optional Due time; clearing the date resets it; Planned start/finish removed from the form on his review); the detail page and the planner popover read "your date (Blackboard: …)". One row set by hand at Stack's request: ECN.304/quiz-5 = 2026-10-22 15:30 New York |
 | Auth | one user (`emstacho@syr.edu`, uid `fd0b7c9d…`) created; **RLS owner-scoped** (migration 020, W-9 done) — every authenticated policy is `auth.uid() = public.app_owner()`, owner resolved by email; signups disabled 2026-09-10 per Stack (a dashboard setting SQL cannot read; 1 auth user on 2026-09-24) |
 
+## Sprint 4, Phase 32: the term archive, 2026-12-17: built on `claude/project-thread-u38klx` (stacked on #148's branch), draft PR, NOT merged; migration 280 applied NOWHERE
+
+Brief: `docs/planning/sprint-4-saas/132_PHASE32_term_archive.md` (research with sources, design, decisions,
+Stack's five answers). Migration block 280 to 289; 280 is the only one written.
+
+**What it is.** Stack asked for a way to archive a finished semester's classes while keeping the grades
+reachable. Three clocks are kept apart: leaving a term (it is archived and hidden), the sync stopping
+(Syracuse closes Fall shells to students on January 31, so an archived term is still crawled until then:
+"wrapping up"), and freezing the record ("sealed"). Phase 27's `activate_term` dropped the old term from
+the crawl the minute the next one was made active, which would have missed Fall grades posted after the
+rollover; 280 closes that.
+
+**Built.**
+- `db/migrations/280_term_archive.sql`: `term_enrollments.sealed_at` and `wrap_up_until` (no new status
+  value); `term_close_date()`; `v_my_terms.archive_state`; `term_course_records` (per account: the frozen
+  "graded so far" figure, Blackboard's total, credits, the official grade typed in from MySlice);
+  `archive_term`, `seal_term`, `reopen_term`, `record_official_grade` (SECURITY INVOKER); and
+  `sync_crawl_scope()` as 248 wrote it plus archived, unsealed terms inside their window.
+- `/archive` (account menu, and "Past terms" on Grades): an unofficial transcript, one table per archived
+  term (course, credits, official grade, grade points, then what Blackboard showed), term totals, running
+  cumulative totals, Seal and "Sync 14 more days". GPA by Syracuse's rule, from official grades only,
+  truncated to three decimals (`web/src/lib/term-gpa.ts`).
+- An archived term is hidden everywhere except the Archive: Today, Planner (and its course picker),
+  Grades, Materials, the search panel and the Workspace's course, file and example pickers
+  (`web/src/lib/current-courses.ts` is the one seam). An old course's own page still opens from the
+  Archive and says it is archived.
+- Terms and courses (Phase 27's screen): "End {term}" for the active term, the archive state on an
+  archived term's card with a link to the Archive, and rollover wording that says the old term keeps
+  syncing until Blackboard closes it.
+
+**Verified.** `scripts/archive-localdb/run.sh`: 280 applies twice as a non-superuser on plain Postgres 16
+over a stub of the schema as 249 leaves it, and `db/tests/phase32_280_term_archive.sql` passes; five
+planted faults (open read policy, row trigger off, wrong close date, a delete grant, a crawl scope that
+ignores the seal) each turn it red. Web: `tsc`, `eslint` and the token audit clean; 4,177 tests pass, and
+the two that fail are not this phase's (`PlannerWeek.series` "All events", and `status-vocabulary`, which
+names Phase 27's two term files); planted faults in the screen, the seam, the frozen figure and the search
+filter each turn a test red.
+
+**Not verified.** 280 over the real 001 to 249 chain (a cloud session cannot pull the Supabase Postgres
+image; owed on Phase 28's `scripts/tenancy-localdb` before the cut-over); 280 on prod; the screens against
+real data (the PR's screenshots are rendered from fixture data, and say so).
+
+**Gates.** 280 needs 248 and guards for it, so it lands as runbook step G, after the tenancy cut-over
+(step C). It also guards 248's `sync_crawl_scope()` body by md5: if #150 changes that body, 280's copy and
+guard are brought up to date first. **Until 280 is on prod, do not press "Make active" on Spring 2027**:
+Fall would leave the crawl at once. Planned terms are crawled anyway, so Spring loses nothing by waiting.
+
+**Slotted next (not built).** 281: take an archived term out of the two server-side searches (the
+assistant's "All courses" retrieval can still quote an archived term's files; the web search only drops
+those hits after they return). 282: free a sealed term's space (file bytes, file text, embeddings only;
+Stack's rule is that notes and sessions are kept, and no course or term row is ever deleted, since
+sessions and planner notes cascade from `courses`). The Workspace planner feed still lists an archived
+term's rows inside its date window.
+
 ## Sprint 4, Phase 27: new-semester onboarding, 2026-12-10: built on `claude/project-thread-u8p1ai`, draft PR #148, NOT merged (held for the real Spring shells, Stack 2026-12-10); 230 and 231 APPLIED to prod byte-identical on Stack's word
 
 Sprint 4 (intake `docs/planning/sprint-4-saas/122_SPRINT4_INTAKE.md`) turns bb2dash toward a multi-user product. Stack

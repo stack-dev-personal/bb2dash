@@ -28,7 +28,7 @@
  */
 
 import { useMemo } from 'react';
-import { useCourseDisplay } from '@/lib/queries.today';
+import { useCurrentCourseDisplay } from '@/lib/current-courses';
 import { pickCourseGrade, useCourseGrades, useGradebookLatest } from '@/lib/queries.grades';
 import { bookkeepingSectionKey } from '@/lib/grades-sections';
 import { useCollapseState } from '@/lib/collapse-state';
@@ -51,7 +51,8 @@ export interface GradesFiguresProps {
 }
 
 export function GradesScreen({ model }: { model?: GradesFiguresProps } = {}) {
-  const coursesQ = useCourseDisplay();
+  // Phase 32: current terms only, the same list GradesModelScreen works the figures out for.
+  const coursesQ = useCurrentCourseDisplay();
   const courses = useMemo(() => coursesQ.data ?? [], [coursesQ.data]);
 
   // One gradebook read for the whole screen: a query per card would be a hook

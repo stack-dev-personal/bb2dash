@@ -14,7 +14,9 @@
 
 import { useId, useState } from 'react';
 import { courseToday } from '@/lib/course-dimension';
-import { useCourseDisplay, useWorkItemsWindow } from '@/lib/queries.today';
+import { useArchivedShellIds, useCurrentCourseDisplay } from '@/lib/current-courses';
+import { useWorkItemsWindow } from '@/lib/queries.today';
+import { dropArchivedItems } from '@/lib/term-archive';
 import { workspaceErrorReason } from '@/lib/queries.workspace';
 import { useHydrated } from '@/lib/use-hydrated';
 import { EXAMPLE_WINDOW_DAYS, exampleCandidates, examplePages, examplesShown } from '@/lib/workspace-examples';
@@ -39,7 +41,8 @@ export function ExamplePrompts({ now, onPick }: ExamplePromptsProps) {
   const hydrated = useHydrated();
   const today = courseToday(new Date(now));
   const items = useWorkItemsWindow(today, laterDate(today, EXAMPLE_WINDOW_DAYS));
-  const courses = useCourseDisplay();
+  const courses = useCurrentCourseDisplay();
+  const archived = useArchivedShellIds();
   const [page, setPage] = useState(0);
   const headingId = useId();
 
@@ -52,7 +55,7 @@ export function ExamplePrompts({ now, onPick }: ExamplePromptsProps) {
     );
   }
   if (items.data === undefined || courses.isPending) return null;
-  const candidates = exampleCandidates({ items: items.data, courses: courses.data ?? [], today });
+  const candidates = exampleCandidates({ items: dropArchivedItems(items.data, archived), courses: courses.data ?? [], today });
   if (candidates.length === 0) return null;
 
   return (

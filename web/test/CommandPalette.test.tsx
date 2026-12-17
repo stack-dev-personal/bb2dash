@@ -25,6 +25,11 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ push: stub.push }) }));
 vi.mock('@/lib/supabase/client', () => ({
   getSupabaseBrowserClient: () => ({ auth: { getSession: vi.fn() } }),
 }));
+// Phase 32: no term is archived in this suite, so every course it is given is a current one.
+vi.mock('@/lib/queries.archive', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/queries.archive')>();
+  return { ...actual, useMyTerms: () => ({ data: undefined }), useArchiveCourses: () => ({ data: undefined }) };
+});
 vi.mock('@/lib/queries', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/queries')>();
   return { ...actual, useCourses: () => ({ data: [], isPending: false, isError: false }) };

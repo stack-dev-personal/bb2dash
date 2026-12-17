@@ -25,7 +25,10 @@ export interface CourseFigures {
   readonly items: ReturnType<typeof useGradeModelItemsForCourses>['data'];
 }
 
-export function useCourseFigures(courses: readonly CourseDisplay[]): CourseFigures {
+/** What a figure is keyed on: `CourseDisplay` has both, and so does the Archive's term course (Phase 32). */
+export type FigureCourse = Pick<CourseDisplay, 'display_id'> & { readonly shell_ids: readonly string[] | null };
+
+export function useCourseFigures(courses: readonly FigureCourse[]): CourseFigures {
   const schemeIds = useMemo(
     () => courses.map((course) => schemeCourseIdFor(course)).filter((id): id is string => id !== null),
     [courses],

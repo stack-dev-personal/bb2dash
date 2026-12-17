@@ -132,6 +132,9 @@ const CLUSTER_MAP: ClusterMap = [
   // Phase 27: terms and courses entered ahead of Blackboard.
   ['web/src/app/(app)/onboarding/', 'screens-a'],
   ['web/src/components/onboarding/', 'screens-a'],
+  // Phase 32: past terms and their grade records.
+  ['web/src/app/(app)/archive/', 'screens-a'],
+  ['web/src/components/archive/', 'screens-a'],
   // screens-b (W-70): course tabs, the Stream timeline, Grades, Materials, Workspace.
   ['web/src/app/(app)/course/', 'screens-b'],
   ['web/src/app/(app)/grades/', 'screens-b'],
