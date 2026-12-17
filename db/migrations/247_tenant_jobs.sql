@@ -34,8 +34,9 @@
 -- postgres run raw SQL; PostgREST clients cannot issue SET, and acting_owner() prefers auth.uid(),
 -- so a signed-in user is always scoped to themselves whatever the setting says.
 --
--- NEEDS 231 (Phase 27, course access) applied first: bind_expected_courses below is 231's body with
--- the act-for line added, and transform_tick_account() takes 231's transform_tick by rename.
+-- NEEDS 231 and 232 (Phase 27: course access, terms from memberships) applied first:
+-- bind_expected_courses below is 232's body with the act-for line added, and transform_tick_account()
+-- takes 231's transform_tick by rename. 248 makes 232's onboard_from_memberships per account.
 
 do $$
 begin
@@ -44,6 +45,9 @@ begin
      or position('course_locked' in (select prosrc from pg_proc
                                        where oid = to_regprocedure('public.transform_tick()'))) = 0 then
     raise exception '247: apply Phase 27''s 231 (courses.bb_access, course_locked) first';
+  end if;
+  if to_regprocedure('public.onboard_from_memberships(uuid)') is null then
+    raise exception '247: apply Phase 27''s 232 (onboard_from_memberships) first';
   end if;
 end $$;
 
@@ -2449,7 +2453,8 @@ CREATE OR REPLACE FUNCTION public.bind_expected_courses(p_run_id uuid)
  SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
--- 247 over 231's body (Phase 27: binds 'course_locked' rows too and records courses.bb_access).
+-- 247 over 232's body (Phase 27: 231 binds 'course_locked' rows and records courses.bb_access; 232 calls
+-- onboard_from_memberships first, which 248 makes per account).
 declare
   r record;
   v_code text;
@@ -2458,9 +2463,13 @@ declare
   v_locked int := 0;
   v_opened int := 0;
   v_n int;
+  v_auto jsonb;
 begin
   -- 247: act for the account this job belongs to; from here on row security scopes every read and write.
   perform private.act_for_run(p_run_id);
+  -- 0. (232) A new term and its courses, from the run's memberships row, before anything else.
+  v_auto := onboard_from_memberships(p_run_id);
+
   -- a. Bind: a crawled shell ('course') or a refused one ('course_locked') that resolves to no
   --    course binds to the ONE expected course carrying its code.
   for r in
@@ -2512,8 +2521,11 @@ begin
     into v_locked, v_opened
     from changed;
 
-  return jsonb_build_object('bound', v_bound, 'unmatched', v_unmatched,
-                            'locked', v_locked, 'opened', v_opened);
+  return jsonb_build_object('bound', v_bound + coalesce((v_auto->>'bound')::int, 0),
+                            'unmatched', v_unmatched,
+                            'locked', v_locked, 'opened', v_opened,
+                            'terms_created', coalesce((v_auto->>'terms_created')::int, 0),
+                            'courses_created', coalesce((v_auto->>'courses_created')::int, 0));
 end $function$;
 
 CREATE OR REPLACE FUNCTION public.material_history_record(p_run_id uuid)

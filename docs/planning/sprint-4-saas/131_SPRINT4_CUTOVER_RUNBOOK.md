@@ -10,7 +10,7 @@ by step. Every migration goes through `apply_migration` with its file name, byte
 
 | Step | PR | What | Gate before the next step |
 |---|---|---|---|
-| A | #148 Phase 27 | Apply 231 (course access) and merge (230 is already on prod). Its own hold: tested against the real Spring 2027 shells first | Stack's OK on the Spring preview; 231 on prod (247 refuses to run without it) |
+| A | #148 Phase 27 | Apply 232 (terms from memberships) and merge (230 and 231 are already on prod). Its own hold: tested against the real Spring 2027 shells first | Stack's OK on the Spring preview; 231 and 232 on prod (247 refuses to run without them) |
 | B | #150 Phase 28 | Apply 240 to 248 (bridge still ON: one account, behaves as today); merge; deploy three edge functions; rebuild `sync`, `apply`, `workspace`, `workspace-2` | Section 3 checks green |
 | C | #150 Phase 28 | Apply 249 (bridge OFF) | Section 4 checks green |
 | D | #152 Phase 30 | Apply 260 to 264; deploy `ai-key`; rebuild the Workspace with the router file | Its brief's checks |
@@ -32,10 +32,14 @@ A and B can be days apart. B and C belong in one sitting. D, E and F can each wa
 
 ## 2. Step A: #148
 
-Phase 27's own steps (its brief). Nothing here depends on Phase 28, but Phase 28 depends on it: 231 must
-be on prod before step B. 247 redefines `bind_expected_courses` from 231's body (it binds
-`course_locked` rows and writes `courses.bb_access`) and renames 231's `transform_tick` to
-`transform_tick_account`; its first block raises if 231 is missing. When rebasing #150, `ingest/bb_crawler.js`
+Phase 27's own steps (its brief). Nothing here depends on Phase 28, but Phase 28 depends on it: 231 and
+232 must be on prod before step B. 247 redefines `bind_expected_courses` from 232's body (231's binding
+of `course_locked` rows and `courses.bb_access`, then 232's `onboard_from_memberships` first) and renames
+231's `transform_tick` to `transform_tick_account`; its first block raises if 231 or 232 is missing. 248
+makes `onboard_from_memberships` per account (a new term becomes the crawling account's planned
+enrollment; the school calendar gains the row, season dates marked estimated, only when it lacks it) and
+adds `dates_estimated` to `v_my_terms`. On the rebase, Phase 27's units that read `terms.status`
+(`phase27_230`, `phase27_232`) read `v_my_terms` instead. When rebasing #150, `ingest/bb_crawler.js`
 conflicts: keep #150's `post` (to `rpc/bb_raw_put`, 244) and #148's `course_locked` branch in `runAll`.
 
 ## 3. Step B: Phase 28, first part (240 to 248, bridge on)
@@ -84,9 +88,11 @@ conflicts: keep #150's `post` (to `rpc/bb_raw_put`, 244) and #148's `course_lock
 
 ## 6. Rehearsal (2026-12-10, local only)
 
-2026-12-17: rebuilt with Phase 27's 231 (`4de5229`) between 230 and 240; 240 to 249 apply clean, the
-same 61 units pass, `phase27_231_course_access` runs clean at 249 (bridge off), and phase28 check 12i
-shows a locked shell in one account's crawl marks that account's course only.
+2026-12-17: rebuilt with Phase 27's 231 and 232 (`c09ce44`) between 230 and 240; 240 to 249 apply clean,
+the same 61 units pass, `phase27_231_course_access` and `phase27_232_term_from_memberships` (its term
+reads pointed at `v_my_terms`) pass at 249 (bridge off). phase28 check 12i: a locked shell in one
+account's crawl marks that account's course only; 12j: a new term in B's memberships enrolls B alone and
+adds the calendar row with the season's dates and a name from the code.
 
 `supabase/postgres:17.6.1.054`, 001 to 239 plus Phase 27's 230, then 240 to 249 at `fd06404` with the
 bridge off, then Phase 30's 260 to 264 (`7c38bf6`), Phase 29's 250 to 254 (`a65690b`) and Phase 31's

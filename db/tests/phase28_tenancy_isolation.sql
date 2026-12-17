@@ -639,6 +639,33 @@ begin
   delete from public.bb_raw where run_id = 'f28f0000-0000-4000-8000-0000000000b1';
   perform set_config('bb2dash.acting_owner', '', true);
 
+  -- 12j (232 in 248). B's memberships naming a term nobody has: the calendar gains it (season dates,
+  -- estimated, its name from the code, not from the crawl), B alone is enrolled and gets the course
+  insert into public.bb_raw (run_id, bb_course_id, kind, payload, owner_id)
+  values ('f28f0000-0000-4000-8000-0000000000b2', null, 'memberships', jsonb_build_object('results', jsonb_build_array(
+            jsonb_build_object('id', '_928001_1', 'name', 'IST.901.M001.SPRING98.Twin Shell', 'role', 'S',
+                               'termName', 'Not A Term Name'))), b);
+  insert into public.agent_requests (kind, scope, state, params, note, run_id, owner_id)
+  values ('sync', 'all', 'claimed', '{}'::jsonb, 'phase28 B memberships', 'f28f0000-0000-4000-8000-0000000000b2', b);
+  v := public.onboard_from_memberships('f28f0000-0000-4000-8000-0000000000b2')::text;
+  if v::jsonb ->> 'terms_created' is distinct from '1' or v::jsonb ->> 'courses_created' is distinct from '1' then
+    v_fail := v_fail || format('12j onboard_from_memberships for B: %s', v);
+  end if;
+  if not exists (select 1 from public.terms where id = 'SPRING98' and name = 'Spring 2098' and dates_estimated
+                    and start_date = date '2098-01-12') then
+    v_fail := v_fail || '12j the calendar row for SPRING98 is not the season estimate'::text;
+  end if;
+  if (select string_agg(owner_id::text, ',') from public.term_enrollments where term_id = 'SPRING98') is distinct from b::text
+     or (select string_agg(owner_id::text, ',') from public.courses where bb_id = '_928001_1') is distinct from b::text then
+    v_fail := v_fail || '12j SPRING98 or its course went to an account other than B'::text;
+  end if;
+  delete from public.courses where bb_id = '_928001_1';
+  delete from public.term_enrollments where term_id = 'SPRING98';
+  delete from public.terms where id = 'SPRING98';
+  delete from public.agent_requests where run_id = 'f28f0000-0000-4000-8000-0000000000b2';
+  delete from public.bb_raw where run_id = 'f28f0000-0000-4000-8000-0000000000b2';
+  perform set_config('bb2dash.acting_owner', '', true);
+
   -- 12f. the tick runs once for each account
   v := (public.transform_tick() ->> 'accounts');
   if v::int <> (select count(*) from public.profiles) then v_fail := v_fail || format('12f tick accounts %s', v); end if;

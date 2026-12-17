@@ -11,6 +11,9 @@
 -- 2. Phase 27's functions follow: onboard_term enrolls the caller (and, for the operator only,
 --    writes the calendar row); activate_term and provision_course read the caller's enrollment;
 --    sync_crawl_scope() is the operator's terms (the sync container is the operator's, 247).
+--    onboard_from_memberships (Phase 27's 232) stands a new term up for the account whose crawl it
+--    is: the calendar row only when the school calendar lacks it (season dates, estimated), then that
+--    account's planned enrollment and courses.
 -- 3. workspace_ask_with, workspace_document_delete, workspace_upload_register and
 --    workspace_upload_retry served Stack alone. They now serve any signed-in account, for its own
 --    rows: they run as tenant_job (247), under row security for the caller.
@@ -65,11 +68,11 @@ alter table public.terms drop column status, drop column activated_at, drop colu
 
 create view public.v_my_terms with (security_invoker = on) as
 select t.id, t.name, t.start_date, t.end_date, e.status, t.bb_term_name, t.bb_term_code,
-       e.activated_at, e.archived_at
+       e.activated_at, e.archived_at, t.dates_estimated
   from public.terms t
   join public.term_enrollments e on e.term_id = t.id;
 comment on view public.v_my_terms is
-  'The signed-in account''s terms: the school calendar row with that account''s status (248). Replaces reading terms.status (230).';
+  'The signed-in account''s terms: the school calendar row with that account''s status (248). Replaces reading terms.status (230). dates_estimated is the calendar row''s (232).';
 revoke all on public.v_my_terms from public, anon;
 grant select on public.v_my_terms to authenticated, tenant_job, db_test_runner;
 
@@ -259,6 +262,155 @@ begin
           nullif(btrim(p_schedule_text), ''), 'expected', 'manual');
   return v_id;
 end $function$;
+
+-- 232's onboard_from_memberships, per account (248). A crawl's memberships name the account's own
+-- shells; the term they belong to is the school's. So: the calendar row is written only when the
+-- calendar lacks it, through private.calendar_term_estimate (code and season dates, never a name a
+-- crawl could choose), and everything else is the crawling account's: its enrollment (planned) and
+-- its courses. "Newer than every term" is newer than every term that account has.
+create or replace function private.calendar_term_estimate(p_code text, p_term_name text)
+  returns void
+  language plpgsql security definer set search_path = '' as $$
+declare
+  v_code   text := upper(btrim(coalesce(p_code, '')));
+  v_season text;
+  v_year   int;
+  v_name   text;
+begin
+  if public.bb_term_ordinal(v_code) is null then
+    raise exception 'calendar_term_estimate: % is not a term code', p_code using errcode = '22023';
+  end if;
+  v_season := regexp_replace(v_code, '[0-9]+$', '');
+  v_year := 2000 + right(v_code, 2)::int;
+  -- Blackboard's term name when it is the plain "Spring 2027" this code means; else built from the code.
+  v_name := case when btrim(coalesce(p_term_name, '')) = initcap(v_season) || ' ' || v_year
+                 then btrim(p_term_name) else initcap(v_season) || ' ' || v_year end;
+  insert into public.terms (id, name, start_date, end_date, bb_term_name, bb_term_code, dates_estimated, notes)
+  values (v_code, v_name,
+          case v_season when 'WINTER' then make_date(v_year - 1, 12, 20) when 'SPRING' then make_date(v_year, 1, 12)
+                        when 'SUMMER' then make_date(v_year, 5, 18) else make_date(v_year, 8, 24) end,
+          case v_season when 'WINTER' then make_date(v_year, 1, 16) when 'SPRING' then make_date(v_year, 5, 9)
+                        when 'SUMMER' then make_date(v_year, 8, 14) else make_date(v_year, 12, 16) end,
+          v_name, v_code, true,
+          'Created from Blackboard''s course list (232); dates estimated from the season.')
+  on conflict (id) do nothing;
+end $$;
+comment on function private.calendar_term_estimate(text, text) is
+  'Add a term the school calendar lacks, from its code: the season''s usual dates, marked estimated; never changes a row (248, for onboard_from_memberships).';
+revoke all on function private.calendar_term_estimate(text, text) from public, anon, authenticated, service_role;
+grant execute on function private.calendar_term_estimate(text, text) to tenant_job;
+
+create or replace function public.onboard_from_memberships(p_run_id uuid)
+  returns jsonb
+  language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  v_newest int;
+  v_any_term boolean;
+  t record;
+  s record;
+  v_id text;
+  v_have record;
+  v_terms int := 0;
+  v_courses int := 0;
+  v_bound int := 0;
+begin
+  -- 248: act for the account whose crawl this is; from here on row security scopes every read and write.
+  perform private.act_for_run(p_run_id);
+
+  -- The run's student memberships whose names carry a shell code, with that code's parts.
+  create temp table if not exists _onboard_shells (
+    bb_id text, code text, term_code text, term_name text, subject text, number text, section text,
+    title text) on commit drop;
+  truncate _onboard_shells;
+  insert into _onboard_shells
+  select distinct on (e->>'id')
+         e->>'id', x.code, split_part(x.code, '.', 4), nullif(btrim(e->>'termName'), ''),
+         split_part(x.code, '.', 1), split_part(x.code, '.', 2), split_part(x.code, '.', 3),
+         left(nullif(btrim(substr(e->>'name', length(x.code) + 2)), ''), 120)
+    from bb_raw m,
+         jsonb_array_elements(coalesce(m.payload->'results', '[]'::jsonb)) e,
+         lateral (select bb_shell_code(e->>'name') as code) x
+   where m.run_id = p_run_id and m.kind = 'memberships'
+     and x.code is not null
+     and e->>'id' ~ '^_[0-9]+_1$'
+     and coalesce(e->>'role', 'S') = 'S';
+
+  -- a. New terms: newer than every term this account has.
+  select max(bb_term_ordinal(coalesce(tm.bb_term_code, tm.id))), count(*) > 0
+    into v_newest, v_any_term
+    from terms tm join term_enrollments e on e.term_id = tm.id;
+
+  for t in
+    select term_code, bb_term_ordinal(term_code) as ord,
+           mode() within group (order by term_name) as term_name
+      from _onboard_shells
+     where bb_term_ordinal(term_code) is not null
+     group by term_code
+    having bb_term_ordinal(term_code) > coalesce(v_newest, 0)
+     order by 2 desc
+  loop
+    exit when not v_any_term and v_terms > 0;   -- no term at all: only the newest is taken on
+    if exists (select 1 from terms tm join term_enrollments e on e.term_id = tm.id
+                where tm.id = t.term_code or tm.bb_term_code = t.term_code) then
+      continue;
+    end if;
+    if not exists (select 1 from terms tm where tm.id = t.term_code or tm.bb_term_code = t.term_code) then
+      perform private.calendar_term_estimate(t.term_code, t.term_name);
+    end if;
+    insert into term_enrollments (term_id)
+    select tm.id from terms tm where tm.id = t.term_code or tm.bb_term_code = t.term_code
+     order by (tm.id = t.term_code) desc limit 1
+    on conflict do nothing;
+    v_terms := v_terms + 1;
+  end loop;
+
+  -- b. Courses of this account's planned terms.
+  for s in
+    select o.*, tm.id as term_id
+      from _onboard_shells o
+      join terms tm on tm.bb_term_code = o.term_code
+      join term_enrollments e on e.term_id = tm.id and e.status = 'planned'
+     where bb_resolve_course(o.bb_id) is null
+     order by o.subject, o.number, o.section
+  loop
+    -- A course already carrying this code: entered by hand and waiting, it is bound below; bound to
+    -- another shell, it is left alone.
+    v_id := null;
+    select c.id, (c.provisioning = 'expected' and c.bb_id is null) as waiting
+      into v_have
+      from courses c
+     where c.bb_course_id = s.code;
+    if found then
+      continue when not v_have.waiting;
+      v_id := v_have.id;
+    else
+      if s.subject !~ '^[A-Z]{2,4}$' or s.number !~ '^[0-9]{3}[A-Z]?$' or s.section !~ '^[A-Z0-9]{1,6}$' then
+        continue;
+      end if;
+      v_id := provision_course(s.term_id, s.subject, s.number, s.section,
+                               coalesce(s.title, s.subject || ' ' || s.number), 'lecture');
+      update courses set source = 'blackboard' where id = v_id;
+      v_courses := v_courses + 1;
+    end if;
+    update courses c
+       set bb_id = s.bb_id,
+           bb_url = 'https://blackboard.syracuse.edu/ultra/courses/' || s.bb_id || '/outline',
+           provisioning = 'bound',
+           bound_at = now()
+     where c.id = v_id and c.provisioning = 'expected' and c.bb_id is null;
+    if found then v_bound := v_bound + 1; end if;
+  end loop;
+
+  return jsonb_build_object('terms_created', v_terms, 'courses_created', v_courses, 'bound', v_bound);
+end $$;
+comment on function public.onboard_from_memberships(uuid) is
+  'From a registered run''s memberships row, for the account whose run it is: take on each term newer than '
+  'every term that account has as planned (adding it to the school calendar, dates estimated, only when '
+  'the calendar lacks it), and bind every student shell of the account''s planned terms to its course, '
+  'creating the course from the shell''s name when nobody entered it. Called by bind_expected_courses (232, 248).';
+revoke all on function public.onboard_from_memberships(uuid) from public, anon, authenticated, service_role;
+grant execute on function public.onboard_from_memberships(uuid) to db_test_runner;
+alter function public.onboard_from_memberships(uuid) owner to tenant_job;
 
 CREATE OR REPLACE FUNCTION public.workspace_ask_with(p_conversation_id uuid, p_text text, p_options jsonb)
  RETURNS jsonb
@@ -919,6 +1071,12 @@ begin
   if exists (select 1 from information_schema.columns
               where table_schema = 'public' and table_name = 'terms' and column_name in ('status', 'activated_at', 'archived_at')) then
     raise exception '248: terms still carries per-account state';
+  end if;
+  if (select pg_get_userbyid(p.proowner) from pg_proc p where p.oid = 'public.onboard_from_memberships(uuid)'::regprocedure) <> 'tenant_job'
+     or position('term_enrollments' in (select prosrc from pg_proc where oid = 'public.onboard_from_memberships(uuid)'::regprocedure)) = 0
+     or has_function_privilege('tenant_job', 'private.calendar_term_estimate(text, text)', 'execute') is not true
+     or has_function_privilege('authenticated', 'private.calendar_term_estimate(text, text)', 'execute') then
+    raise exception '248: onboard_from_memberships is not the per-account version';
   end if;
   -- the user-callable definer functions that served the operator alone: only the acceptance helper
   -- and the Google push button are left
