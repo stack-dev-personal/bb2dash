@@ -139,7 +139,15 @@ PRs and migration blocks (240, 250, 260, 270); this section is Phase 27 only.
   Gates: sync tsc clean, vitest 212 of 212; web tsc and eslint clean on the changed files, crawler, onboarding,
   rail and token-audit files 284 of 284. Not verified: which flags Blackboard sets on a locked shell (kept raw
   from the next crawl on) and a live locked-then-open bind (waits for SPRING27 to be entered and to open).
-* **Next**: Stack rebuilds `sync` alone again (the crawler's locked check), then enters SPRING27 on the screen;
+* **No typing (2026-12-17, migration 232, NOT applied)**: Stack: "I shouldn't need to enter anything". The fold
+  creates each term newer than every known one as planned (dates estimated, `terms.dates_estimated`) and its
+  courses from the shell names, bound at once (`onboard_from_memberships`, run first in `bind_expected_courses`).
+  Proven on a local copy (Phase 28's `scripts/tenancy-localdb`, supabase/postgres 17, migrations 001 to 232):
+  `phase27_232_term_from_memberships` (Stack's real course list of 2026-12-17) PASS; the full SQL suite has no
+  failure 229 did not have, and three stale units fixed (164, 135/136, 180: the nineteenth `sync_runner`
+  function and the `bind_courses` stage, both 230's). Web: the term card reads "estimated: found on Blackboard".
+* **Next**: 232's prod dry run (the first attempt waited on a confirmation nobody answered), then apply on
+  Stack's word; Stack rebuilds `sync` alone (the crawler's locked check);
   earlier: Stack rebuilds `sync` alone from this branch (`docker compose up -d --build sync` in bb2dash-stack, never
   while a sync is open; until then the old image keeps crawling Fall 2026 only, which is still correct), his look at
   the preview, his Spring 2027 schedule entered on the screen, then his merge word.

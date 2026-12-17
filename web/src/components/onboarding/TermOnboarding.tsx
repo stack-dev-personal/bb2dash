@@ -3,7 +3,8 @@
 /**
  * /onboarding — terms and the courses entered ahead of Blackboard (Phase 27, migration 230).
  *
- * Three parts. The terms bb2dash knows, each with its courses: an expected course reads "Waiting
+ * A sync adds a new term and its courses by itself from Blackboard's course list (232); its dates are
+ * marked estimated. Three parts. The terms bb2dash knows, each with its courses: an expected course reads "Waiting
  * for Blackboard" until a sync binds its shell, then "On Blackboard"; a shell Blackboard lists but
  * does not open yet reads "Locked on Blackboard" (231), which not every term passes through. A planned term can be made the
  * active one, which archives the term before it (asked twice, since an archived term cannot be made
@@ -141,6 +142,7 @@ function TermCard({
           <h3 className={styles.h3}>{term.name}</h3>
           <span className={styles.sub}>
             {term.startDate} to {term.endDate}
+            {term.datesEstimated ? ' (estimated: found on Blackboard)' : ''}
           </span>
         </div>
         <span className={term.status === 'active' ? tokens.tagAccent : tokens.tagNeutral}>{label}</span>
@@ -318,8 +320,9 @@ function NewTermForm({ known }: { known: readonly Term[] }) {
         Add a term
       </h2>
       <p className={styles.sub}>
-        Enter next term&apos;s courses before Blackboard has them. Each one is linked to its Blackboard course the first time
-        a sync finds a shell with the same code (for example IST.445.M001.SPRING27).
+        A new term and its courses are added by themselves the first time a sync finds them in your Blackboard course
+        list. Use this only for a term Blackboard does not list yet: each course entered here is linked to its Blackboard
+        course the first time a sync finds a shell with the same code (for example IST.445.M001.SPRING27).
       </p>
 
       <div className={styles.termGrid}>
