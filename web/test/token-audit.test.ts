@@ -129,6 +129,9 @@ const CLUSTER_MAP: ClusterMap = [
   ['web/src/components/tracker/', 'screens-a'],
   ['web/src/components/inbox/', 'screens-a'],
   ['web/src/components/announcements/', 'screens-a'],
+  // Phase 27: terms and courses entered ahead of Blackboard.
+  ['web/src/app/(app)/onboarding/', 'screens-a'],
+  ['web/src/components/onboarding/', 'screens-a'],
   // screens-b (W-70): course tabs, the Stream timeline, Grades, Materials, Workspace.
   ['web/src/app/(app)/course/', 'screens-b'],
   ['web/src/app/(app)/grades/', 'screens-b'],

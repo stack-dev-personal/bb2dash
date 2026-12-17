@@ -10,6 +10,7 @@
  *   const bb = installCrawler({ userId: '_21025199_1', supabaseUrl, anonKey });
  *   await bb.runAll();                 // crawls every current-term course + calendar, posts to bb_raw
  *   await bb.runAll({ termName: 'Fall 2026', runId });   // registered-first: the caller owns the run id
+ *   await bb.runAll({ termNames: ['Fall 2026', 'Spring 2027'], since, until, runId });   // the sync container's form (230)
  *   await bb.crawl('_571529_1');       // one course, returns the payload
  *
  * Notes
@@ -648,6 +649,41 @@ const assessmentFields = (item, maxDepth = 12) => {
   return Object.keys(values).length ? { values, paths } : null;
 };
 
+// Which memberships a run crawls (Phase 27, migration 230). `termNames` (an array) wins over the
+// one-term `termName`; an empty array crawls none, so a database with no planned or active term
+// crawls only the memberships list and the calendar. Neither given: every membership, as before.
+function selectMemberships(mem, { termName = null, termNames = null } = {}) {
+  if (Array.isArray(termNames)) { const want = new Set(termNames); return mem.filter(m => want.has(m.termName)); }
+  return termName ? mem.filter(m => m.termName === termName) : mem;
+}
+
+// A course Blackboard lists but will not open for the student (Phase 27, migration 231). SU's new
+// shells first appear in the memberships list LOCKED: the card shows, the course does not open. Not
+// every semester starts that way (a user may set up a term after it opened), so this is a state to
+// hold, never a step to expect. Locked only on evidence: Blackboard refused the course itself or its
+// content root (401 or 403), or its own flags say unavailable AND the content root came back empty. A
+// course whose root answered with items is open whatever its flags say: crawling it costs nothing,
+// while skipping an open course would miss its changes. Pure, so the rule is tested on its own.
+const REFUSED = new Set([401, 403]);
+function courseLockState({ detailStatus = null, detail = null, probeStatus = null, probeCount = 0 } = {}) {
+  if (REFUSED.has(detailStatus)) return { locked: true, reason: `course ${detailStatus}` };
+  if (REFUSED.has(probeStatus)) return { locked: true, reason: `content ${probeStatus}` };
+  const avail = detail && typeof detail === 'object' ? detail.availability?.available : undefined;
+  const flagged = (detail && detail.isAvailable === false) || avail === 'No' || avail === 'Disabled';
+  if (flagged && !probeStatus && !probeCount) return { locked: true, reason: 'unavailable, no content' };
+  return { locked: false, reason: null };
+}
+
+// One row of the memberships list as bb_raw stores it. `available` and `availability` are Blackboard's
+// own flags, kept raw (null when absent) so the methodology can read what a locked shell carries.
+function mapMembership(x) {
+  const c = (x && x.course) || {};
+  return { id: c.id, name: c.name, courseId: c.courseId, termId: c.termId, termName: c.term?.name, uuid: c.uuid,
+    role: x.role, membershipId: x.id, lastAccess: x.lastAccessDate,
+    available: typeof c.isAvailable === 'boolean' ? c.isAvailable : null,
+    availability: c.availability?.available ?? c.effectiveAvailability ?? null };
+}
+
 function installCrawler({ userId, supabaseUrl, anonKey, base = 'https://blackboard.syracuse.edu' }) {
   const j = async (u) => { const r = await fetch(base + u, { credentials: 'include' }); if (!r.ok) return { __status: r.status }; return r.json(); };
   // Like j, but hands back the HTTP status on success too, and never throws: the attempts probe
@@ -823,7 +859,12 @@ function installCrawler({ userId, supabaseUrl, anonKey, base = 'https://blackboa
       announcements,
       gradeCategories: (cats.results || []).map(c => ({ id: c.id, title: c.title, weight: c.weight ?? null })),
       gradebook, attempts: att, content }; };
-  const memberships = async () => { const m = await j(`/learn/api/v1/users/${userId}/memberships?expand=course.effectiveAvailability,course.permissions,courseRole&includeCount=true&limit=10000`); return (m.results || []).map(x => ({ id: x.course.id, name: x.course.name, courseId: x.course.courseId, termId: x.course.termId, termName: x.course.term?.name, uuid: x.course.uuid, role: x.role, membershipId: x.id, lastAccess: x.lastAccessDate })); };
+  const memberships = async () => { const m = await j(`/learn/api/v1/users/${userId}/memberships?expand=course.effectiveAvailability,course.permissions,courseRole&includeCount=true&limit=10000`); return (m.results || []).map(mapMembership); };
+  // Phase 27 (231): two cheap reads decide whether a course can be crawled at all (courseLockState).
+  const access = async (C) => { const detail = await j(`/learn/api/v1/courses/${C}?expand=effectiveAvailability`);
+    const probe = await j(`/learn/api/v1/courses/${C}/contents/ROOT/children?limit=1`);
+    const st = courseLockState({ detailStatus: detail.__status ?? null, detail: detail.__status ? null : detail, probeStatus: probe.__status ?? null, probeCount: (probe.results || []).length });
+    return { ...st, detail: detail.__status ? null : detail, detailStatus: detail.__status ?? null, probeStatus: probe.__status ?? null }; };
   const calendar = async (since, until) => ({ calendars: (await j('/learn/api/v1/calendars?limit=10000')).results || [], items: (await j(`/learn/api/v1/calendars/calendarItems?since=${since}&until=${until}`)).results || [] });
   const post = async (run_id, kind, bb_course_id, payload) => fetch(`${supabaseUrl}/rest/v1/bb_raw`, { method: 'POST', headers: { apikey: anonKey, Authorization: `Bearer ${anonKey}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' }, body: JSON.stringify({ run_id, kind, bb_course_id, payload }) });
   // `runId` is the id the bb-sync skill registered on its claimed request BEFORE calling this
@@ -831,11 +872,22 @@ function installCrawler({ userId, supabaseUrl, anonKey, base = 'https://blackboa
   // purpose: it is what tells transform_tick the crawl is complete, and a registered run is folded
   // on nothing else, so a crawl that stops part-way is never folded half-done. Validated first, so
   // a bad id fails before any request goes out rather than after seven courses have been crawled.
-  const runAll = async ({ termName = null, runId = null, since = '2026-08-01T04:00:00.000Z', until = '2027-01-15T04:00:00.000Z' } = {}) => {
-    const run_id = assertRunId(runId) || crypto.randomUUID(); const mem = await memberships(); const mine = termName ? mem.filter(m => m.termName === termName) : mem;
+  // Phase 27 (migration 230): `termNames` is the list sync_crawl_scope() returns (every planned and
+  // active term), so next term's shells are crawled as soon as Blackboard lists them. `termName`, the
+  // one-term form, still works for the Windows skill; neither given crawls every membership.
+  const runAll = async ({ termName = null, termNames = null, runId = null, since = '2026-08-01T04:00:00.000Z', until = '2027-01-15T04:00:00.000Z' } = {}) => {
+    const run_id = assertRunId(runId) || crypto.randomUUID(); const mem = await memberships(); const mine = selectMemberships(mem, { termName, termNames });
     const log = [['memberships', (await post(run_id, 'memberships', null, { results: mem })).status]];
     const userCache = new Map(); // one author lookup per distinct id for the whole run (task 18)
-    for (const m of mine) { const p = await crawl(m.id, { userCache }); log.push([m.name, (await post(run_id, 'course', m.id, p)).status]); }
+    for (const m of mine) {
+      // A locked course is not crawled: one small 'course_locked' row says so, and no stage folds what it
+      // "lacks" (migration 231). It is crawled in full from the first run that finds it open.
+      const a = await access(m.id);
+      if (a.locked) { log.push([m.name, (await post(run_id, 'course_locked', m.id, { crawler: { version: CRAWLER_VERSION }, locked: true, reason: a.reason,
+          detailStatus: a.detailStatus, probeStatus: a.probeStatus,
+          course: { id: m.id, name: m.name, courseId: m.courseId, available: typeof a.detail?.isAvailable === 'boolean' ? a.detail.isAvailable : null,
+            availability: a.detail?.availability?.available ?? a.detail?.effectiveAvailability ?? null } })).status, 'locked']); continue; }
+      const p = await crawl(m.id, { userCache }); log.push([m.name, (await post(run_id, 'course', m.id, p)).status]); }
     log.push(['calendar', (await post(run_id, 'calendar', null, await calendar(since, until))).status]);
     return { run_id, log }; };
   // Fire every download from ONE call so the browser's permission prompt (if any) appears once, not per file.
@@ -847,13 +899,13 @@ function installCrawler({ userId, supabaseUrl, anonKey, base = 'https://blackboa
   // Deep-scans the whole item (body + assessment instructions + any other string field), durable URLs only.
   const refreshEmbeds = async (C, contentIds) => { const out = {}; for (const id of contentIds) { const full = await j(`/learn/api/v1/courses/${C}/contents/${id}`);
       out[id] = full.__status ? { error: full.__status, files: [] } : { modified: full.modifiedDate, files: embedsDeep(full) }; } return out; };
-  return { j, jx, strip, pageAll, walk, grades, attempts, crawl, memberships, calendar, post, runAll, downloadAll, refreshEmbeds, embedsDeep, durableUrl, mapAnnouncement, mapAttempt, mapAttemptFile, mapGradeRow, mapAttemptDetail, newestAttempts, version: CRAWLER_VERSION };
+  return { j, jx, strip, pageAll, walk, grades, attempts, crawl, access, memberships, calendar, post, runAll, downloadAll, refreshEmbeds, embedsDeep, durableUrl, mapAnnouncement, mapAttempt, mapAttemptFile, mapGradeRow, mapAttemptDetail, newestAttempts, version: CRAWLER_VERSION };
 }
 
 // Inert in a browser tab (no `module` there), so this file stays paste-and-run in the Ultra console.
 // Under Node it exposes the pure mappers to the vitest suite in web/test.
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { installCrawler, strip, personName, announcementAuthor, mapAnnouncement, AUTHOR_KEYS,
+  module.exports = { installCrawler, selectMemberships, courseLockState, mapMembership, strip, personName, announcementAuthor, mapAnnouncement, AUTHOR_KEYS,
     userIdOf, announcementProbe, keyListMisses, resolveAuthors, PROBE_ID_LIMIT,
     mapAttempt, mapAttemptFile, mapGradeRow, mapAttemptDetail, newestAttempts, atPath,
     shouldProbeColumn, assessmentFields, pickKey, pickString, assertRunId, durableUrl, parseBbfile, bbfileTags,
