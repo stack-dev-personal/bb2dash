@@ -70,7 +70,9 @@ describe('TermOnboarding', () => {
     const spring = screen.getByRole('article', { name: 'Spring 2027' });
     fireEvent.click(within(spring).getByRole('button', { name: 'Make Spring 2027 the active term' }));
     expect(h.activate.mutate).not.toHaveBeenCalled();
-    expect(within(spring).getByRole('group', { name: 'Confirm the rollover' })).toHaveTextContent(/Fall 2026 will be archived/);
+    expect(within(spring).getByRole('group', { name: 'Confirm the rollover' })).toHaveTextContent(
+      /Fall 2026 will be archived.*keeps syncing until Blackboard closes its courses/,
+    );
     fireEvent.click(within(spring).getByRole('button', { name: 'Make it active' }));
     expect(h.activate.mutate).toHaveBeenCalledWith('SPRING27', expect.anything());
   });

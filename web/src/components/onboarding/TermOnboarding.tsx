@@ -23,6 +23,7 @@ import {
   useTermCourses,
   useTerms,
   useWithdrawCourse,
+  PLANNED_TERM,
   type NewCourse,
   type Term,
   type TermCourse,
@@ -151,16 +152,16 @@ function TermCard({ term, activeName }: { term: Term; activeName: string | null 
         </ul>
       )}
 
-      {term.status === 'planned' && !confirming && (
+      {term.status === PLANNED_TERM && !confirming && (
         <button type="button" className={tokens.btnSecondary} onClick={() => setConfirming(true)}>
           Make {term.name} the active term
         </button>
       )}
-      {term.status === 'planned' && confirming && (
+      {term.status === PLANNED_TERM && confirming && (
         <div className={styles.confirm} role="group" aria-label="Confirm the rollover">
           <p className={styles.sub}>
             {activeName
-              ? `${activeName} will be archived: it stays readable and searchable, it is no longer synced, and it cannot be made active again here.`
+              ? `${activeName} will be archived: it stays readable and searchable, it keeps syncing until Blackboard closes its courses, and it cannot be made active again here.`
               : 'This becomes the term the planner and the course rail show.'}
           </p>
           <button
