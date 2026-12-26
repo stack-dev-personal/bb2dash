@@ -83,12 +83,13 @@ screen reads **On Blackboard**. If the course skipped state 1, this is also the 
 ### Step 4. Roll over
 
 When the new term starts, **Make active** on its card (asked twice). The old term is archived: it leaves
-the crawl scope and the course rail, and stays readable and searchable. An archived term cannot be made
+the course rail, and stays readable and searchable. It is still crawled until Blackboard closes it (233, step 5). An archived term cannot be made
 active again from the screen.
 
 ### Step 5. After the term (state 3)
 
-The archived term is no longer crawled. A planned or active term whose course locks again (the school
+The archived term is crawled until its close date, the last day of the month after the one it ends in (Fall:
+January 31), so late grades still arrive; after that it is not (migration 233). A planned or active term whose course locks again (the school
 closing it) is caught by step 2's rule: it reads **Locked on Blackboard** and its stored content stays
 as it was.
 

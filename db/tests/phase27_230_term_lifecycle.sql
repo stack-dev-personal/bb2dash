@@ -12,8 +12,8 @@
 --      "matches no course" question for it), and the stage 'bind_courses' is recorded before
 --      'courses'; a shell for a code nobody entered still raises the question
 --   4. withdraw_expected_course deletes an expected course and never a bound one
---   5. activate_term archives the old active term; archived terms leave the crawl scope; an archived
---      term refuses to be reactivated
+--   5. activate_term archives the old active term; an archived term leaves the crawl scope after its close
+--      date (233); an archived term refuses to be reactivated
 --
 -- RUN IT: `node scripts/db-test.mjs --only phase27_230_term_lifecycle.sql`.
 -- NOTHING IS COMMITTED: the last statement is `rollback`.
@@ -202,8 +202,11 @@ begin
      or (select count(*) from terms where status = 'active') <> 1 then
     raise exception 'FAIL 5: activation did not leave one active term and the old one archived';
   end if;
-  if v_old is not null and (sync_crawl_scope()->'terms') ? (select bb_term_name from terms where id = v_old) then
-    raise exception 'FAIL 5: an archived term is still crawled';
+  -- Since 233 an archived term is crawled until its close date; phase27_233 tests that edge.
+  if v_old is not null
+     and (sync_crawl_scope()->'terms') ? (select bb_term_name from terms where id = v_old)
+         <> (select (now() at time zone 'America/New_York')::date <= term_close_date(end_date) from terms where id = v_old) then
+    raise exception 'FAIL 5: an archived term is crawled past its close date, or dropped before it';
   end if;
   if v_old is not null then
     begin perform activate_term(v_old);
