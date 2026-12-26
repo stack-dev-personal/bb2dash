@@ -72,8 +72,39 @@ export interface TextPutAnswer {
   present: number;
 }
 
+/**
+ * What one crawl covers (Phase 27, migration 230): the Blackboard names of every planned and active
+ * term, and the calendar window around them; since and until are null when no term qualifies.
+ */
+export interface CrawlScope {
+  terms: string[];
+  since: string | null;
+  until: string | null;
+}
+
+const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+
+/** Reads sync_crawl_scope()'s answer, refusing any shape the crawler should not be handed. */
+export function parseCrawlScope(value: unknown): CrawlScope {
+  const v = (value ?? {}) as Record<string, unknown>;
+  if (!Array.isArray(v.terms) || !v.terms.every((t) => typeof t === 'string' && t.length > 0 && t.length <= 40)) {
+    throw new Error(`sync_crawl_scope: terms is not a list of term names: ${JSON.stringify(v.terms)}`);
+  }
+  const instant = (x: unknown, what: string): string | null => {
+    if (x === null || x === undefined) return null;
+    if (typeof x !== 'string' || !ISO_INSTANT.test(x)) throw new Error(`sync_crawl_scope: ${what} is not an instant: ${JSON.stringify(x)}`);
+    return x;
+  };
+  const since = instant(v.since, 'since');
+  const until = instant(v.until, 'until');
+  if ((since === null) !== (until === null)) throw new Error('sync_crawl_scope: since and until must both be set or both be null');
+  return { terms: [...v.terms] as string[], since, until };
+}
+
 export interface SyncRpc {
   sweepStale(): Promise<number>;
+  /** Phase 27 (migration 230): the terms and calendar window the next crawl covers. */
+  crawlScope(): Promise<CrawlScope>;
   ownClaims(): Promise<OwnClaim[]>;
   next(): Promise<SyncRequest | null>;
   claim(id: string): Promise<boolean>;
@@ -187,6 +218,9 @@ export function createRpc(query: QueryFn): SyncRpc {
     async registerRun(id, runId) {
       const ok = await scalar('select public.sync_register_run($1::bigint, $2::uuid) as ok', [asId(id, 'sync_register_run'), runId]);
       return ok === true;
+    },
+    async crawlScope() {
+      return parseCrawlScope(await scalar('select public.sync_crawl_scope() as scope'));
     },
     async runOutcome(runId) {
       const row = firstRow(

@@ -108,6 +108,14 @@ describe('the status vocabulary lives in one file', () => {
   it('is the only file that names a retired enum value', () => {
     const offenders = files
       .filter(({ path }) => path !== VOCABULARY && !RE_EXPORTERS.has(path) && !RETIRED_EXEMPT.has(path))
+      // The enrollment lifecycle has a planned term. Ignore only its literal tuple,
+      // so retired assignment statuses anywhere else in this module still fail.
+      .map(({ path, text }) => ({
+        path,
+        text: path === 'lib/queries.terms.ts'
+          ? text.replace("export const TERM_STATUSES = ['planned', 'active', 'archived'] as const;", '')
+          : text,
+      }))
       .filter(({ text }) =>
         RETIRED.some((value) => new RegExp(`['"]${value}['"]`).test(text)),
       )

@@ -1,0 +1,176 @@
+/* /onboarding — terms and courses entered ahead of Blackboard (Phase 27). Tokens only. */
+
+.screen {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.h2 {
+  font-family: var(--font-heading);
+  font-weight: var(--font-heading-weight);
+  font-size: var(--text-lg);
+  margin: 0;
+}
+
+.h3 {
+  font-size: var(--text-md);
+  font-weight: var(--font-weight-semibold);
+  margin: 0;
+}
+
+.card {
+  composes: cardLg from '@/styles/tokens.module.css';
+  gap: var(--space-3);
+}
+
+.cardHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-3);
+}
+
+.sub {
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+}
+
+.state {
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+  margin: 0;
+}
+
+.notice {
+  composes: card from '@/styles/tokens.module.css';
+  font-size: var(--text-sm);
+}
+
+.courseList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.courseRow {
+  display: grid;
+  grid-template-columns: var(--size-140) minmax(0, 1fr) minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--color-divider);
+}
+
+.code {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}
+
+.title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bound {
+  font-size: var(--text-sm);
+  color: var(--color-text);
+}
+
+.waiting {
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+}
+
+.confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.termGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(var(--size-180), 1fr));
+  gap: var(--space-3);
+}
+
+.paste {
+  min-height: var(--size-120);
+  font-family: var(--font-mono);
+  resize: vertical;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.unread {
+  margin: var(--space-2) 0 0;
+  padding-left: var(--space-4);
+  font-family: var(--font-mono);
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+}
+
+.table th {
+  text-align: left;
+  font-weight: var(--font-weight-medium);
+  color: var(--color-muted);
+  padding: var(--space-1);
+}
+
+.table td {
+  padding: var(--space-1);
+  vertical-align: top;
+}
+
+.error {
+  display: block;
+  font-size: var(--text-sm);
+  color: var(--color-danger);
+}
+
+.ok {
+  font-size: var(--text-sm);
+  color: var(--color-text);
+}
+
+@media (max-width: 720px) {
+  .courseRow {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .table thead {
+    display: none;
+  }
+
+  .table tr {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-1);
+    padding: var(--space-2) 0;
+    border-top: 1px solid var(--color-divider);
+  }
+
+  .table td:nth-child(4),
+  .table td:nth-child(7) {
+    grid-column: 1 / -1;
+  }
+}
