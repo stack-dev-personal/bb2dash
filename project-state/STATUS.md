@@ -48,10 +48,11 @@ Live in prod (Supabase `bb2dash`, ref `goultdzqcavefcgnifdy`):
 
 * **Goal (Stack):** the desktop app ready for Spring 2027 by the end of 2027-01-01 Eastern. Plan, order and undo:
   `docs/planning/sprint-4-saas/134_SPRING27_DESKTOP_READY.md`. It needs #148, migration 232 and a `sync` rebuild; not tenancy.
-* **Found:** the running `sync` container still holds `main`'s crawler, fixed to Fall 2026; 232 is not on prod.
-* **Verified:** 001 to 232 replayed on an offline throwaway Postgres 17 (guards of 15 historical data fixes relaxed), and
-  the units for 230, 231 and 232 pass; web 4,089 of 4,089; sync 212 of 212; desktop 892 of 892. `status-vocabulary`, red on #148, is fixed here.
-* **Next, Stack's:** the release word, and when to make Spring active.
+* **Found:** the running `sync` container still holds `main`'s crawler, fixed to Fall 2026; 232 is not on prod. 233 is
+  (2026-12-26 04:12Z), so Fall keeps syncing until January 31 after Spring is made active.
+* **Verified:** 001 to 233 replayed, 232 after 233 as on prod, on an offline throwaway Postgres 17 (guards of 15 historical data fixes relaxed), and
+  the units for 230 to 233 pass; web 4,089 of 4,089; sync 212 of 212; desktop 892 of 892. `status-vocabulary`, red on #148, is fixed here.
+* **Next, Stack's:** the release word, then **Make active** on Spring.
 
 ## Sprint 4, Phase 27: new-semester onboarding, 2026-12-10: built on `claude/project-thread-u8p1ai`, draft PR #148, NOT merged (held for the real Spring shells, Stack 2026-12-10); 230 and 231 APPLIED to prod byte-identical on Stack's word
 

@@ -161,7 +161,7 @@ function TermCard({ term, activeName }: { term: Term; activeName: string | null 
         <div className={styles.confirm} role="group" aria-label="Confirm the rollover">
           <p className={styles.sub}>
             {activeName
-              ? `${activeName} will be archived: it stays readable and searchable, it is no longer synced, and it cannot be made active again here.`
+              ? `${activeName} will be archived: it stays readable and searchable, it keeps syncing until Blackboard closes its courses, and it cannot be made active again here.`
               : 'This becomes the term the planner and the course rail show.'}
           </p>
           <button
