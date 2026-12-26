@@ -23,6 +23,7 @@ import {
   useTermCourses,
   useTerms,
   useWithdrawCourse,
+  PLANNED_TERM,
   type NewCourse,
   type Term,
   type TermCourse,
@@ -151,12 +152,12 @@ function TermCard({ term, activeName }: { term: Term; activeName: string | null 
         </ul>
       )}
 
-      {term.status === 'planned' && !confirming && (
+      {term.status === PLANNED_TERM && !confirming && (
         <button type="button" className={tokens.btnSecondary} onClick={() => setConfirming(true)}>
           Make {term.name} the active term
         </button>
       )}
-      {term.status === 'planned' && confirming && (
+      {term.status === PLANNED_TERM && confirming && (
         <div className={styles.confirm} role="group" aria-label="Confirm the rollover">
           <p className={styles.sub}>
             {activeName

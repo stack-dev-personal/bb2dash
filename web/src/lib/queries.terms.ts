@@ -17,8 +17,9 @@ import { queryKeys } from './queries';
 import { untypedClient } from './queries.sync';
 import type { CourseKind } from './schedule-parse';
 
-export type TermStatus = 'planned' | 'active' | 'archived';
-export const TERM_STATUSES: readonly TermStatus[] = ['planned', 'active', 'archived'];
+export const TERM_STATUSES = ['planned', 'active', 'archived'] as const;
+export type TermStatus = (typeof TERM_STATUSES)[number];
+export const PLANNED_TERM = TERM_STATUSES[0];
 
 export interface Term {
   id: string;
